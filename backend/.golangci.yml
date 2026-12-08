@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (*os.File).Close
+        - (*mime/multipart.Writer).Close
+        - (*archive/zip.Writer).Close
+        - (io.Writer).Write
+        - (*mime/multipart.Form).RemoveAll
+        - (mime/multipart.File).Close

@@ -1,0 +1,147 @@
+// Package model define las entidades de la aplicación.
+package model
+
+import (
+	"slices"
+	"time"
+)
+
+// Roles de usuario.
+const (
+	RoleAdmin  = "admin"
+	RoleMember = "member"
+)
+
+// User es una cuenta que puede iniciar sesión.
+type User struct {
+	ID           string    `json:"id" firestore:"-"`
+	Username     string    `json:"username" firestore:"username"`
+	DisplayName  string    `json:"display_name" firestore:"display_name"`
+	Role         string    `json:"role" firestore:"role"`
+	PasswordHash string    `json:"-" firestore:"password_hash"`
+	Disabled     bool      `json:"disabled" firestore:"disabled"`
+	MustChange   bool      `json:"must_change_password" firestore:"must_change"`
+	CreatedAt    time.Time `json:"created_at" firestore:"created_at"`
+	LastLogin    time.Time `json:"last_login,omitzero" firestore:"last_login"`
+}
+
+// Session es una sesión iniciada. El ID es el hash SHA-256 del token de la cookie:
+// si alguien lee la base, no puede usar las sesiones.
+type Session struct {
+	ID        string    `firestore:"-"`
+	UserID    string    `firestore:"user_id"`
+	CreatedAt time.Time `firestore:"created_at"`
+	ExpiresAt time.Time `firestore:"expires_at"`
+	IP        string    `firestore:"ip"`
+	UserAgent string    `firestore:"user_agent"`
+}
+
+// Contact es un contacto de emergencia.
+type Contact struct {
+	Name     string `json:"name" firestore:"name"`
+	Relation string `json:"relation" firestore:"relation"`
+	Phone    string `json:"phone" firestore:"phone"`
+}
+
+// Medication es un medicamento de uso habitual.
+type Medication struct {
+	Name  string `json:"name" firestore:"name"`
+	Dose  string `json:"dose" firestore:"dose"`
+	Notes string `json:"notes" firestore:"notes"`
+}
+
+// Person es un paciente: el propio usuario, un hijo, un padre... Una persona puede
+// estar compartida con varios usuarios (Members).
+type Person struct {
+	ID            string       `json:"id" firestore:"-"`
+	Name          string       `json:"name" firestore:"name"`
+	Relation      string       `json:"relation" firestore:"relation"` // yo, hijo/a, madre...
+	BirthDate     string       `json:"birth_date" firestore:"birth_date"`
+	Sex           string       `json:"sex" firestore:"sex"`
+	BloodType     string       `json:"blood_type" firestore:"blood_type"`
+	DocumentID    string       `json:"document_id" firestore:"document_id"` // DNI
+	Insurance     string       `json:"insurance" firestore:"insurance"`     // obra social / prepaga
+	InsuranceID   string       `json:"insurance_id" firestore:"insurance_id"`
+	HeightCm      float64      `json:"height_cm" firestore:"height_cm"`
+	Allergies     []string     `json:"allergies" firestore:"allergies"`
+	Conditions    []string     `json:"conditions" firestore:"conditions"`
+	Medications   []Medication `json:"medications" firestore:"medications"`
+	Contacts      []Contact    `json:"contacts" firestore:"contacts"`
+	Notes         string       `json:"notes" firestore:"notes"`
+	Color         string       `json:"color" firestore:"color"`
+	Members       []string     `json:"members" firestore:"members"` // IDs de usuario con acceso
+	OwnerID       string       `json:"owner_id" firestore:"owner_id"`
+	CreatedAt     time.Time    `json:"created_at" firestore:"created_at"`
+	UpdatedAt     time.Time    `json:"updated_at" firestore:"updated_at"`
+	DocumentCount int          `json:"document_count" firestore:"-"`
+	RecordCount   int          `json:"record_count" firestore:"-"`
+}
+
+// HasMember indica si el usuario tiene acceso a la persona.
+func (p *Person) HasMember(userID string) bool { return slices.Contains(p.Members, userID) }
+
+// Tipos de registro clínico.
+var RecordTypes = []string{"consulta", "estudio", "laboratorio", "imagen", "vacuna", "cirugia", "internacion", "receta", "urgencia", "otro"}
+
+// Record es un evento de la historia clínica.
+type Record struct {
+	ID           string    `json:"id" firestore:"-"`
+	PersonID     string    `json:"person_id" firestore:"person_id"`
+	Date         string    `json:"date" firestore:"date"` // AAAA-MM-DD
+	Type         string    `json:"type" firestore:"type"`
+	Title        string    `json:"title" firestore:"title"`
+	Professional string    `json:"professional" firestore:"professional"`
+	Specialty    string    `json:"specialty" firestore:"specialty"`
+	Institution  string    `json:"institution" firestore:"institution"`
+	Diagnosis    string    `json:"diagnosis" firestore:"diagnosis"`
+	Notes        string    `json:"notes" firestore:"notes"`
+	Tags         []string  `json:"tags" firestore:"tags"`
+	DocumentIDs  []string  `json:"document_ids" firestore:"document_ids"`
+	CreatedBy    string    `json:"created_by" firestore:"created_by"`
+	CreatedAt    time.Time `json:"created_at" firestore:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at" firestore:"updated_at"`
+}
+
+// Categorías de documento.
+var DocumentCategories = []string{"estudio", "laboratorio", "imagen", "receta", "informe", "certificado", "vacunas", "otro"}
+
+// Document es un archivo subido (PDF o imagen).
+type Document struct {
+	ID          string    `json:"id" firestore:"-"`
+	PersonID    string    `json:"person_id" firestore:"person_id"`
+	RecordID    string    `json:"record_id,omitempty" firestore:"record_id"`
+	Filename    string    `json:"filename" firestore:"filename"`
+	ContentType string    `json:"content_type" firestore:"content_type"`
+	Size        int64     `json:"size" firestore:"size"`
+	SHA256      string    `json:"sha256" firestore:"sha256"`
+	Category    string    `json:"category" firestore:"category"`
+	Date        string    `json:"date" firestore:"date"` // fecha del estudio, no de la subida
+	Description string    `json:"description" firestore:"description"`
+	BlobKey     string    `json:"-" firestore:"blob_key"`
+	UploadedBy  string    `json:"uploaded_by" firestore:"uploaded_by"`
+	CreatedAt   time.Time `json:"created_at" firestore:"created_at"`
+}
+
+// MetricDay agrupa las métricas de una persona en un día (un documento por día
+// ahorra lecturas y escrituras en Firestore).
+type MetricDay struct {
+	PersonID string             `json:"person_id" firestore:"person_id"`
+	Date     string             `json:"date" firestore:"date"` // AAAA-MM-DD
+	Values   map[string]float64 `json:"values" firestore:"values"`
+	Sources  map[string]string  `json:"sources" firestore:"sources"` // origen de cada valor
+	Key      string             `json:"-" firestore:"key"`           // personID|fecha, para consultar por rango
+}
+
+// MetricKey arma la clave ordenable de un día.
+func MetricKey(personID, date string) string { return personID + "|" + date }
+
+// AuditEntry registra una acción relevante.
+type AuditEntry struct {
+	ID       string    `json:"id" firestore:"-"`
+	Time     time.Time `json:"time" firestore:"time"`
+	UserID   string    `json:"user_id" firestore:"user_id"`
+	Username string    `json:"username" firestore:"username"`
+	Action   string    `json:"action" firestore:"action"`
+	Target   string    `json:"target" firestore:"target"`
+	IP       string    `json:"ip" firestore:"ip"`
+}

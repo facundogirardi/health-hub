@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race -coverprofile=cover.out ./...
+      - name: Cobertura
+        run: go tool cover -func=cover.out | tail -1 >> "$GITHUB_STEP_SUMMARY"
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          working-directory: backend
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build # tsc --noEmit + vite build
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t app .
+      - name: Smoke test del contenedor
+        run: |
+          docker run -d --rm -p 8080:8080 --name app \
+            -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=Smoke-test-2026 app
+          for i in $(seq 1 20); do curl -fs localhost:8080/api/health && break; sleep 0.5; done
+          curl -fs localhost:8080/ | grep -q 'Health Hub'
+          curl -fs localhost:8080/api/auth/login -H 'X-Requested-With: health-hub' -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"Smoke-test-2026"}' | grep -q '"username":"admin"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/persons)
+          test "$code" = 401
+          docker stop app
