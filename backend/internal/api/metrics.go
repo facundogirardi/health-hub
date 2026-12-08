@@ -96,6 +96,12 @@ func (s *Server) addMetrics(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
+	if h, ok := day.Values["height_cm"]; ok {
+		if err := s.syncHeight(r, p, in.Date, h); err != nil {
+			s.internal(w, r, err)
+			return
+		}
+	}
 	s.audit(r, "metricas.carga", p.ID+"/"+in.Date)
 	writeJSON(w, 200, day)
 }
@@ -259,4 +265,24 @@ func (s *Server) prometheus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	s.obs.WritePrometheus(w)
+}
+
+// syncHeight actualiza la altura de la ficha (que se usa para el IMC) cuando la
+// medición cargada es la más reciente. Así la altura de los chicos sigue su crecimiento
+// sin pisar el dato actual al cargar mediciones viejas.
+func (s *Server) syncHeight(r *http.Request, p model.Person, date string, h float64) error {
+	later, err := s.store.ListMetricDays(r.Context(), p.ID, date, "9999-12-31")
+	if err != nil {
+		return err
+	}
+	for _, d := range later {
+		if _, ok := d.Values["height_cm"]; ok && d.Date > date {
+			return nil
+		}
+	}
+	if p.HeightCm == h {
+		return nil
+	}
+	p.HeightCm = h
+	return s.store.UpdatePerson(r.Context(), p)
 }

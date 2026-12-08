@@ -89,7 +89,7 @@ export function App() {
 
   const parts = hash.split("/").filter(Boolean);
   let page: React.ReactNode;
-  if (parts[0] === "p" && parts[1]) page = <PersonPage key={parts[1]} id={parts[1]} tab={parts[2] ?? "resumen"} />;
+  if (parts[0] === "p" && parts[1]) page = <PersonPage key={parts[1]} id={parts[1]} tab={parts[2] ?? "resumen"} action={parts[3]} />;
   else if (parts[0] === "nueva-persona") page = <PersonForm />;
   else if (parts[0] === "admin" && user.role === "admin") page = <Admin tab={parts[1] ?? "estado"} />;
   else if (parts[0] === "cuenta") page = <div className="card" style={{ maxWidth: 480 }}><ChangePassword user={user} onDone={(u) => { setUser(u); toast("Contraseña actualizada"); }} /></div>;

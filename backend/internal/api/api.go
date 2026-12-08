@@ -26,6 +26,7 @@ type Config struct {
 	StaticDir     string        // frontend compilado; vacío = no se sirve
 	SecureCookies bool          // true detrás de HTTPS (Cloud Run)
 	SessionTTL    time.Duration // duración de la sesión
+	RememberTTL   time.Duration // duración con "recordarme en este dispositivo"
 	MaxUploadMB   int64         // por documento
 	MaxStorageMB  int64         // total de documentos (protege la capa gratuita)
 	MetricsToken  string        // token para /metrics (además de la sesión de admin)
@@ -49,6 +50,9 @@ type Server struct {
 func New(cfg Config, st store.Store, bl blob.Store, log *slog.Logger) *Server {
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 12 * time.Hour
+	}
+	if cfg.RememberTTL == 0 {
+		cfg.RememberTTL = 30 * 24 * time.Hour
 	}
 	if cfg.MaxUploadMB == 0 {
 		cfg.MaxUploadMB = 20

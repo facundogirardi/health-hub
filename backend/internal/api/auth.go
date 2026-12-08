@@ -27,6 +27,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		// Remember: "recordarme en este dispositivo", la sesión dura RememberTTL en vez de SessionTTL.
+		Remember bool `json:"remember"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -64,8 +66,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.usLimit.Reset("user:" + username)
 	s.ipLimit.Reset("ip:" + ip)
 
+	ttl := s.cfg.SessionTTL
+	if in.Remember {
+		ttl = s.cfg.RememberTTL
+	}
 	token, id := auth.NewToken()
-	sess := model.Session{ID: id, UserID: u.ID, CreatedAt: s.now().UTC(), ExpiresAt: s.now().UTC().Add(s.cfg.SessionTTL), IP: ip, UserAgent: clip(r.UserAgent(), 200)}
+	sess := model.Session{ID: id, UserID: u.ID, CreatedAt: s.now().UTC(), ExpiresAt: s.now().UTC().Add(ttl), IP: ip, UserAgent: clip(r.UserAgent(), 200)}
 	if err := s.store.CreateSession(r.Context(), sess); err != nil {
 		s.internal(w, r, err)
 		return

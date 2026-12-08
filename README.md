@@ -7,6 +7,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-React_19-3178C6?logo=typescript&logoColor=white)
 ![Cloud Run](https://img.shields.io/badge/Cloud_Run-Firestore_·_GCS-4285F4?logo=googlecloud&logoColor=white)
 
+🌐 **Web:** https://health-hub-copognmqpa-uc.a.run.app (requiere usuario: las cuentas las crea el administrador) · 📱 **App Android:** [descargar el APK](https://github.com/facundogirardi/health-hub/releases/latest/download/health-hub.apk)
+
 ## Objetivo
 
 - Tener en un solo lugar, y bajo control propio, la **historia clínica de toda la familia**: estudios en PDF, consultas, medicación, vacunas y métricas de salud.
@@ -20,7 +22,9 @@
 | **Personas** | Fichas por persona (vos, pareja, hijos, padres): grupo sanguíneo, alergias, condiciones, medicación, obra social, contactos de emergencia. Se comparten con otros usuarios. |
 | **Historia clínica** | Línea de tiempo de consultas, estudios, vacunas, cirugías, internaciones, recetas y diagnósticos, con profesional, institución y documentos adjuntos. |
 | **Documentos** | Subida de PDFs e imágenes (arrastrar y soltar), visor integrado, categorías, detección de duplicados por SHA-256 y validación por *magic bytes*. |
-| **Métricas** | 15 métricas con gráficos (small multiples, promedios semanales, rangos de referencia), carga manual y **importación desde Google Fit / Health Connect vía Google Takeout** (ZIP o CSV, encabezados en inglés o castellano), con vista previa antes de guardar. |
+| **Controles** | Botón *Cargar control* en el resumen: presión (máxima/mínima), peso, altura, pulso, glucemia, temperatura y saturación en un solo formulario, con el IMC calculado al momento. La altura se guarda en el tiempo (sirve para seguir el crecimiento de los chicos) y actualiza la ficha. |
+| **Evolución** | Línea de tiempo por mes con las consultas, estudios y PDFs, y el promedio de cada medición con el cambio respecto del mes anterior. Arriba, gráficos de avance de peso, presión, altura y glucemia desde la primera medición. Filtros por tipo. |
+| **Métricas** | 16 métricas con gráficos (small multiples, promedios semanales, rangos de referencia), carga manual y **importación desde Google Fit / Health Connect vía Google Takeout** (ZIP o CSV, encabezados en inglés o castellano), con vista previa antes de guardar. |
 | **Exportación** | Métricas a CSV (Excel-friendly) o JSON por persona y rango de fechas. |
 | **App Android** | Personas, resumen (alergias, medicación, contactos con llamada directa), historia clínica, documentos (abrir y subir PDFs o fotos desde el teléfono) y gráficos de métricas. Usa el mismo usuario y la misma sesión segura que la web. |
 | **Administración** | Alta de usuarios (sin registro público), roles, reseteo de clave, deshabilitar; panel de estado con latencias p50/p95/p99, errores, uso de almacenamiento y log de auditoría; `/metrics` en formato Prometheus. |
@@ -28,6 +32,8 @@
 > **¿Por qué Takeout y no la API de Google Fit?** Google discontinuó la Fitness REST API; Health Connect solo es accesible desde apps Android. El camino estable para sacar tus datos es [Google Takeout](https://takeout.google.com) → *Fit* (o el export de Health Connect), y subir el ZIP tal cual.
 
 ## Cómo ingresar
+
+La web está en https://health-hub-copognmqpa-uc.a.run.app. En el ingreso, **Recordarme en este dispositivo** guarda el usuario y mantiene la sesión 30 días (si no, vence a las 12 horas); la contraseña la guarda el navegador si aceptás cuando lo ofrece. La app Android siempre recuerda la sesión 30 días.
 
 1. **El administrador crea el usuario.** No hay registro público: en la web, *Administración → Usuarios → Nuevo usuario* lo crea con una contraseña temporal.
 2. **Primer ingreso.** Se entra en la URL del servicio de Cloud Run (`gcloud run services describe health-hub --region us-central1 --format='value(status.url)'`) con el usuario y la clave temporal, y la app obliga a elegir una clave nueva.

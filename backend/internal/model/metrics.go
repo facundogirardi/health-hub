@@ -24,6 +24,7 @@ var MetricTypes = []MetricType{
 	{"bp_sys", "Presión sistólica", "mmHg", "corazón", "avg", 50, 260},
 	{"bp_dia", "Presión diastólica", "mmHg", "corazón", "avg", 30, 160},
 	{"weight_kg", "Peso", "kg", "cuerpo", "avg", 1, 400},
+	{"height_cm", "Altura", "cm", "cuerpo", "avg", 30, 250},
 	{"sleep_hours", "Sueño", "h", "descanso", "avg", 0, 24},
 	{"glucose_mg_dl", "Glucemia", "mg/dL", "laboratorio", "avg", 20, 600},
 	{"spo2", "Saturación de oxígeno", "%", "corazón", "avg", 50, 100},

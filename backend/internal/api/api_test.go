@@ -187,6 +187,12 @@ func TestFlujoCompleto(t *testing.T) {
 	// Métricas: carga manual, importación de Takeout y exportación.
 	fa.do("POST", "/api/persons/"+pid+"/metrics", map[string]any{"date": "2026-11-01", "values": map[string]float64{"bp_sys": 120, "bp_dia": 80}}, 200)
 	fa.do("POST", "/api/persons/"+pid+"/metrics", map[string]any{"date": "2026-11-01", "values": map[string]float64{"bp_sys": 900}}, 400)
+	// la altura más reciente actualiza la ficha; una medición vieja no la pisa
+	fa.do("POST", "/api/persons/"+pid+"/metrics", map[string]any{"date": "2026-09-20", "values": map[string]float64{"height_cm": 121}}, 200)
+	fa.do("POST", "/api/persons/"+pid+"/metrics", map[string]any{"date": "2026-06-01", "values": map[string]float64{"height_cm": 117}}, 200)
+	if h := fa.do("GET", "/api/persons/"+pid, nil, 200)["height_cm"]; h != 121.0 {
+		t.Errorf("altura de la ficha = %v, want 121", h)
+	}
 	csv := "Date,Step count,Average weight (kg)\n2026-11-01,8000,80\n2026-11-02,9000,79.5\n"
 	imp := fa.do("POST", "/api/persons/"+pid+"/metrics/import", file("Daily activity metrics.csv", []byte(csv), nil), 200)
 	if imp["days"].(float64) != 2 || imp["values"].(float64) != 4 {

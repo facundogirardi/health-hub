@@ -9,6 +9,8 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cookie
@@ -105,7 +107,15 @@ class Api(context: Context) {
         return json.decodeFromString(serializer<T>(), send(Request.Builder().url(url(path)).post(rb).build()))
     }
 
-    suspend fun login(username: String, password: String): User = postJson("/api/auth/login", mapOf("username" to username, "password" to password))
+    // En el teléfono la sesión se recuerda 30 días (remember), igual que con "Recordarme" en la web.
+    suspend fun login(username: String, password: String): User {
+        val body = buildJsonObject {
+            put("username", JsonPrimitive(username))
+            put("password", JsonPrimitive(password))
+            put("remember", JsonPrimitive(true))
+        }.toString().toRequestBody(JSON)
+        return json.decodeFromString(serializer<User>(), send(Request.Builder().url(url("/api/auth/login")).post(body).build()))
+    }
 
     suspend fun me(): User = get("/api/auth/me")
 

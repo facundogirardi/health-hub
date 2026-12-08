@@ -9,13 +9,13 @@ type Draft = Omit<HealthRecord, "id" | "person_id" | "created_at"> & { id?: stri
 
 const blank = (): Draft => ({ date: today(), type: "consulta", title: "", professional: "", specialty: "", institution: "", diagnosis: "", notes: "", tags: [], document_ids: [] });
 
-export function Records({ personId, onChange }: { personId: string; onChange: () => void }) {
+export function Records({ personId, onChange, startNew }: { personId: string; onChange: () => void; startNew?: boolean }) {
   const { meta, toast } = useApp();
   const [records, setRecords] = useState<HealthRecord[] | null>(null);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
-  const [edit, setEdit] = useState<Draft | null>(null);
+  const [edit, setEdit] = useState<Draft | null>(startNew ? blank() : null);
   const [view, setView] = useState<Doc | null>(null);
 
   const load = useCallback(async () => {

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { CheckupModal } from "../components/Checkup";
+import { Evolution } from "./Evolution";
 import { api, fmtBytes, fmtDate, fmtNum, RECORD_LABELS } from "../api";
 import { personColor, useApp } from "../App";
 import type { Overview } from "../types";
@@ -9,10 +11,10 @@ import { Sharing } from "./Sharing";
 import { PersonForm } from "./PersonForm";
 
 const TABS: [string, string][] = [
-  ["resumen", "Resumen"], ["historia", "Historia clínica"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
+  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
 ];
 
-export function PersonPage({ id, tab }: { id: string; tab: string }) {
+export function PersonPage({ id, tab, action }: { id: string; tab: string; action?: string }) {
   const { persons, go } = useApp();
   const [ov, setOv] = useState<Overview | null>(null);
   const [error, setError] = useState("");
@@ -44,8 +46,9 @@ export function PersonPage({ id, tab }: { id: string; tab: string }) {
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => go(`/p/${id}/${k}`)}>{label}</button>
         ))}
       </nav>
-      {tab === "resumen" && <Summary ov={ov} />}
-      {tab === "historia" && <Records personId={id} onChange={load} />}
+      {tab === "resumen" && <Summary ov={ov} onChange={load} />}
+      {tab === "evolucion" && <Evolution person={p} />}
+      {tab === "historia" && <Records personId={id} onChange={load} startNew={action === "nuevo"} />}
       {tab === "documentos" && <Documents personId={id} onChange={load} />}
       {tab === "metricas" && <Metrics person={p} />}
       {tab === "datos" && <PersonForm person={p} onSaved={() => { load(); go(`/p/${id}`); }} onCancel={() => go(`/p/${id}`)} />}
@@ -54,15 +57,23 @@ export function PersonPage({ id, tab }: { id: string; tab: string }) {
   );
 }
 
-function Summary({ ov }: { ov: Overview }) {
-  const { meta } = useApp();
+function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
+  const { meta, go } = useApp();
+  const [checkup, setCheckup] = useState(false);
   const p = ov.person;
   const stat = (k: string) => ov.metric_stats.find((s) => s.metric === k);
-  const steps = stat("steps"), weight = stat("weight_kg"), hr = stat("hr_avg");
+  const steps = stat("steps"), weight = stat("weight_kg"), hr = stat("hr_avg"), sys = stat("bp_sys"), dia = stat("bp_dia");
   const typeOf = (k: string) => meta.metric_types.find((t) => t.key === k);
 
   return (
     <div className="stack">
+      <div className="quick">
+        <button className="primary" onClick={() => setCheckup(true)}>➕ Cargar control</button>
+        <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
+        <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
+        <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
+      </div>
+      {checkup && <CheckupModal personId={p.id} heightCm={p.height_cm} onClose={() => setCheckup(false)} onDone={() => { setCheckup(false); onChange(); }} />}
       {(p.allergies?.length ?? 0) > 0 && (
         <div className="notice" style={{ borderColor: "var(--danger)" }} role="note">
           <b style={{ color: "var(--danger)" }}>⚠ Alergias:</b> {p.allergies!.join(", ")}
@@ -71,7 +82,11 @@ function Summary({ ov }: { ov: Overview }) {
       <div className="tiles">
         <div className="tile"><div className="k">Registros clínicos</div><div className="v">{ov.record_count}</div><div className="d">{Object.entries(ov.records_by_type).map(([k, n]) => `${n} ${RECORD_LABELS[k]?.toLowerCase() ?? k}`).slice(0, 3).join(" · ") || "—"}</div></div>
         <div className="tile"><div className="k">Estudios y PDFs</div><div className="v">{ov.document_count}</div><div className="d">{fmtBytes(ov.document_bytes)}</div></div>
-        <div className="tile"><div className="k">Pasos (promedio 7 días)</div><div className="v">{steps ? fmtNum(steps.avg_7d) : "—"}</div><div className="d">{steps ? `30 días: ${fmtNum(steps.avg_30d)}` : "Importá Google Fit"}</div></div>
+        {steps || !(sys && dia) ? (
+          <div className="tile"><div className="k">Pasos (promedio 7 días)</div><div className="v">{steps ? fmtNum(steps.avg_7d) : "—"}</div><div className="d">{steps ? `30 días: ${fmtNum(steps.avg_30d)}` : "Importá Google Fit"}</div></div>
+        ) : (
+          <div className="tile"><div className="k">Presión (última)</div><div className="v">{fmtNum(sys.last)}/{fmtNum(dia.last)}</div><div className="d">mmHg · {fmtDate(sys.last_date)}</div></div>
+        )}
         <div className="tile"><div className="k">Peso</div><div className="v">{weight ? `${fmtNum(weight.last, 1)} kg` : "—"}</div><div className="d">{ov.bmi ? `IMC ${fmtNum(ov.bmi, 1)}` : weight ? fmtDate(weight.last_date) : "Sin datos"}</div></div>
         <div className="tile"><div className="k">FC media (30 días)</div><div className="v">{hr ? `${fmtNum(hr.avg_30d)} lpm` : "—"}</div><div className="d">{hr ? `mín ${fmtNum(hr.min)} · máx ${fmtNum(hr.max)}` : "Sin datos"}</div></div>
       </div>
@@ -80,6 +95,7 @@ function Summary({ ov }: { ov: Overview }) {
         <div className="card">
           <h2>Ficha médica</h2>
           <dl className="kv">
+            <dt>Grupo sanguíneo</dt><dd>{p.blood_type ? <b>{p.blood_type}</b> : <a href={`#/p/${p.id}/datos`}>Completar</a>}</dd>
             <dt>Condiciones</dt><dd>{p.conditions?.length ? p.conditions.join(", ") : "—"}</dd>
             <dt>Medicación</dt><dd>{p.medications?.length ? p.medications.map((m) => <div key={m.name}><b>{m.name}</b> {m.dose}{m.notes && <span className="muted"> · {m.notes}</span>}</div>) : "—"}</dd>
             <dt>Altura</dt><dd>{p.height_cm ? `${p.height_cm} cm` : "—"}</dd>
