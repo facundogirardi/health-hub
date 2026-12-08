@@ -1,0 +1,133 @@
+package ar.facundogirardi.healthhub.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class User(
+    val id: String = "",
+    val username: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val role: String = "member",
+    @SerialName("must_change_password") val mustChangePassword: Boolean = false,
+)
+
+@Serializable
+data class Medication(val name: String = "", val dose: String = "", val notes: String = "")
+
+@Serializable
+data class Contact(val name: String = "", val relation: String = "", val phone: String = "")
+
+@Serializable
+data class Person(
+    val id: String = "",
+    val name: String = "",
+    val relation: String = "",
+    @SerialName("birth_date") val birthDate: String = "",
+    val sex: String = "",
+    @SerialName("blood_type") val bloodType: String = "",
+    @SerialName("document_id") val documentId: String = "",
+    val insurance: String = "",
+    @SerialName("insurance_id") val insuranceId: String = "",
+    @SerialName("height_cm") val heightCm: Double = 0.0,
+    val allergies: List<String>? = null,
+    val conditions: List<String>? = null,
+    val medications: List<Medication>? = null,
+    val contacts: List<Contact>? = null,
+    val notes: String = "",
+)
+
+@Serializable
+data class HealthRecord(
+    val id: String = "",
+    val date: String = "",
+    val type: String = "",
+    val title: String = "",
+    val professional: String = "",
+    val specialty: String = "",
+    val institution: String = "",
+    val diagnosis: String = "",
+    val notes: String = "",
+    val tags: List<String>? = null,
+    @SerialName("document_ids") val documentIds: List<String>? = null,
+)
+
+@Serializable
+data class Doc(
+    val id: String = "",
+    @SerialName("person_id") val personId: String = "",
+    @SerialName("record_id") val recordId: String? = null,
+    val filename: String = "",
+    @SerialName("content_type") val contentType: String = "",
+    val size: Long = 0,
+    val category: String = "",
+    val date: String = "",
+    val description: String = "",
+)
+
+@Serializable
+data class MetricType(
+    val key: String = "",
+    val label: String = "",
+    val unit: String = "",
+    val group: String = "",
+    val agg: String = "avg",
+)
+
+@Serializable
+data class MetricDay(
+    val date: String = "",
+    val values: Map<String, Double> = emptyMap(),
+)
+
+@Serializable
+data class Stat(
+    val metric: String = "",
+    val last: Double = 0.0,
+    @SerialName("last_date") val lastDate: String = "",
+    @SerialName("avg_7d") val avg7d: Double = 0.0,
+    @SerialName("avg_30d") val avg30d: Double = 0.0,
+    @SerialName("trend_pct") val trendPct: Double = 0.0,
+    val count: Int = 0,
+)
+
+@Serializable
+data class Meta(
+    val version: String = "",
+    @SerialName("metric_types") val metricTypes: List<MetricType> = emptyList(),
+    @SerialName("record_types") val recordTypes: List<String> = emptyList(),
+    @SerialName("document_categories") val documentCategories: List<String> = emptyList(),
+    @SerialName("max_upload_mb") val maxUploadMb: Int = 20,
+    @SerialName("min_password") val minPassword: Int = 10,
+)
+
+@Serializable
+data class Overview(
+    val person: Person = Person(),
+    @SerialName("age_years") val ageYears: Int? = null,
+    val bmi: Double? = null,
+    @SerialName("record_count") val recordCount: Int = 0,
+    @SerialName("document_count") val documentCount: Int = 0,
+    @SerialName("recent_records") val recentRecords: List<HealthRecord>? = null,
+    @SerialName("metric_stats") val metricStats: List<Stat>? = null,
+    @SerialName("series_90d") val series90d: List<MetricDay>? = null,
+)
+
+@Serializable
+data class MetricsResponse(
+    val from: String = "",
+    val to: String = "",
+    val days: List<MetricDay>? = null,
+    val stats: List<Stat>? = null,
+)
+
+val RECORD_LABELS = mapOf(
+    "consulta" to "Consulta", "estudio" to "Estudio", "laboratorio" to "Laboratorio", "imagen" to "Imagen",
+    "vacuna" to "Vacuna", "cirugia" to "Cirugía", "internacion" to "Internación", "receta" to "Receta",
+    "urgencia" to "Urgencia", "otro" to "Otro",
+)
+
+val CATEGORY_LABELS = mapOf(
+    "estudio" to "Estudio", "laboratorio" to "Laboratorio", "imagen" to "Imagen", "receta" to "Receta",
+    "informe" to "Informe", "certificado" to "Certificado", "vacunas" to "Vacunas", "otro" to "Otro",
+)
