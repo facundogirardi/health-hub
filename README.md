@@ -30,7 +30,7 @@ Son datos de salud, así que la app está pensada para un grupo chico de confian
 - Protección CSRF por encabezado, CSP estricta, `X-Frame-Options`, `nosniff`, HSTS.
 - Autorización por persona: un usuario solo ve las fichas de las que es miembro (404 si no).
 - Archivos en un bucket **privado** (acceso uniforme, bloqueo de acceso público, *soft delete* 7 días), servidos solo a través de la API.
-- **Proyecto de GCP dedicado**: cuentas de servicio con permisos mínimos, secretos en Secret Manager, despliegue sin claves con Workload Identity Federation limitado a este repo.
+- **Aislamiento en GCP** (idealmente un proyecto dedicado): la única identidad con acceso a Firestore y al bucket es la cuenta de runtime de la app; cuentas de servicio con permisos mínimos, secretos en Secret Manager, despliegue sin claves con Workload Identity Federation limitado a este repo.
 - Log de auditoría de logins, altas, bajas, subidas y borrados.
 
 ## Arquitectura

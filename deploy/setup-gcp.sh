@@ -3,8 +3,8 @@
 #
 #   ./deploy/setup-gcp.sh <PROJECT_ID> [usuario-admin]
 #
-# Usá un proyecto DEDICADO: son datos de salud, así que no comparten proyecto, cuentas de
-# servicio ni permisos con otras apps. Crea:
+# Ideal: un proyecto DEDICADO (son datos de salud). También funciona en un proyecto compartido:
+# solo la cuenta de runtime de health-hub tiene acceso a Firestore y al bucket. Crea:
 #   - Firestore (modo nativo) y un bucket GCS privado (acceso uniforme + bloqueo de acceso público)
 #   - Secret Manager con la clave del admin inicial (generada al azar) y el token de /metrics
 #   - Cuenta de runtime con permisos mínimos y despliegue sin claves desde GitHub (WIF)
