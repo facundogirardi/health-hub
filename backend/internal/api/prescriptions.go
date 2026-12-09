@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -34,6 +35,10 @@ type prescriptionInput struct {
 	RemindRef    string   `json:"remind_ref"`
 	Notes        string   `json:"notes"`
 	DocumentIDs  []string `json:"document_ids"`
+	// Punteros: las versiones viejas de la app no los mandan y no tienen que borrar el stock.
+	PillsStock     *float64 `json:"pills_stock"`
+	PillsPerDay    *float64 `json:"pills_per_day"`
+	StockAlertDays *int     `json:"stock_alert_days"`
 }
 
 func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *model.Prescription) error {
@@ -87,6 +92,27 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 	x.Instructions, x.Professional, x.Notes = clip(in.Instructions, 1000), clip(in.Professional, 120), clip(in.Notes, 4000)
 	x.ValidFrom, x.ValidTo, x.Chronic = in.ValidFrom, in.ValidTo, in.Chronic
 	x.Alarms, x.Weekdays, x.RemindDays, x.RemindRef = alarms, days, in.RemindDays, in.RemindRef
+	if in.PillsStock != nil {
+		if *in.PillsStock < 0 || *in.PillsStock > 100000 {
+			return errors.New("la cantidad de pastillas tiene que ser entre 0 y 100000")
+		}
+		// Cambiar la cantidad es "las conté hoy": desde hoy se descuentan las tomas.
+		if *in.PillsStock != x.PillsStock || x.StockDate == "" {
+			x.PillsStock, x.StockDate = *in.PillsStock, s.now().In(argentina).Format("2006-01-02")
+		}
+	}
+	if in.PillsPerDay != nil {
+		if *in.PillsPerDay < 0 || *in.PillsPerDay > 100 {
+			return errors.New("las pastillas por día tienen que ser entre 0 y 100")
+		}
+		x.PillsPerDay = *in.PillsPerDay
+	}
+	if in.StockAlertDays != nil {
+		if *in.StockAlertDays < 0 || *in.StockAlertDays > 120 {
+			return errors.New("el aviso de stock tiene que ser entre 0 y 120 días antes")
+		}
+		x.StockAlertDays = *in.StockAlertDays
+	}
 	x.DocumentIDs = []string{}
 	for _, id := range in.DocumentIDs {
 		d, err := s.store.GetDocument(r.Context(), id)
@@ -122,6 +148,7 @@ func (s *Server) decorate(x *model.Prescription) {
 			x.RemindDue = today >= x.RemindOn && today <= x.ValidTo
 		}
 	}
+	stock(x, today)
 	if x.Alarms == nil {
 		x.Alarms = []string{}
 	}
@@ -269,4 +296,54 @@ func (s *Server) deletePrescription(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "receta.baja", p.ID+"/"+x.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// stock estima cuántas pastillas quedan hoy y qué día se terminan, descontando PillsPerDay cada día
+// de toma (los días elegidos de la semana, o todos) desde el día siguiente a StockDate.
+func stock(x *model.Prescription, today string) {
+	x.PillsLeft, x.RunsOutOn, x.StockAlertOn, x.StockDue = 0, "", "", false
+	start, err := time.Parse("2006-01-02", x.StockDate)
+	if err != nil || x.PillsPerDay <= 0 {
+		return
+	}
+	now, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		return
+	}
+	takes := func(d time.Time) bool {
+		if len(x.Weekdays) == 0 {
+			return true
+		}
+		wd := int(d.Weekday())
+		if wd == 0 {
+			wd = 7
+		}
+		return slices.Contains(x.Weekdays, wd)
+	}
+	const eps = 1e-9
+	left, leftToday := x.PillsStock, -1.0
+	if !now.After(start) {
+		leftToday = left
+	}
+	for d, i := start.AddDate(0, 0, 1), 0; i < 3660; d, i = d.AddDate(0, 0, 1), i+1 {
+		if takes(d) {
+			if left+eps < x.PillsPerDay {
+				x.RunsOutOn = d.Format("2006-01-02")
+				break
+			}
+			left -= x.PillsPerDay
+		}
+		if d.Equal(now) {
+			leftToday = left
+		}
+	}
+	if leftToday < 0 {
+		leftToday = left
+	}
+	x.PillsLeft = math.Round(leftToday*100) / 100
+	if x.RunsOutOn != "" && x.StockAlertDays > 0 {
+		on, _ := time.Parse("2006-01-02", x.RunsOutOn)
+		x.StockAlertOn = on.AddDate(0, 0, -x.StockAlertDays).Format("2006-01-02")
+		x.StockDue = today >= x.StockAlertOn && x.Status != "vencida"
+	}
 }

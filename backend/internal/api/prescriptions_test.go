@@ -89,3 +89,50 @@ func TestRecetas(t *testing.T) {
 		t.Error("las recetas deberían borrarse con la persona")
 	}
 }
+
+func TestStockPastillas(t *testing.T) {
+	ts, s := newServer(t)
+	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC) // jueves 10/12 en Argentina
+	s.now = func() time.Time { return day }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	// 10 pastillas, 2 por día desde mañana: alcanzan 11 a 15; el 16 ya no hay. Aviso 3 días antes.
+	rx := admin.do("POST", base, map[string]any{
+		"drug": "Losartán", "valid_from": "2026-12-01", "valid_to": "2027-03-01",
+		"pills_stock": 10, "pills_per_day": 2, "stock_alert_days": 3,
+	}, 201)
+	if rx["stock_date"] != "2026-12-10" || rx["runs_out_on"] != "2026-12-16" || rx["stock_alert_on"] != "2026-12-13" || rx["stock_due"] != false || rx["pills_left"] != 10.0 {
+		t.Fatalf("stock: %v", rx)
+	}
+	// Tres días después quedan 4 y ya corresponde avisar.
+	day = day.AddDate(0, 0, 3)
+	admin = login(t, ts.URL, "admin", "Raiz-segura-123") // la sesión vence con el reloj adelantado
+	list := admin.list(base)
+	if x := list[0].(map[string]any); x["pills_left"] != 4.0 || x["stock_due"] != true {
+		t.Errorf("a los 3 días: %v", x)
+	}
+	// Editar otra cosa no reinicia el conteo; una app vieja (sin campos de stock) tampoco lo borra.
+	id := rx["id"].(string)
+	upd := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Losartán 50", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "pills_stock": 10, "pills_per_day": 2, "stock_alert_days": 3}, 200)
+	if upd["stock_date"] != "2026-12-10" {
+		t.Errorf("no tenía que cambiar la fecha del conteo: %v", upd)
+	}
+	old := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Losartán 50", "valid_from": "2026-12-01", "valid_to": "2027-03-01"}, 200)
+	if old["pills_stock"] != 10.0 || old["pills_per_day"] != 2.0 {
+		t.Errorf("la app vieja borró el stock: %v", old)
+	}
+	// Compró otra caja: cargar la cantidad nueva reinicia desde hoy.
+	re := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Losartán 50", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "pills_stock": 34}, 200)
+	if re["stock_date"] != "2026-12-13" || re["stock_due"] != false || re["runs_out_on"] != "2026-12-31" {
+		t.Errorf("reposición: %v", re)
+	}
+	// Solo lunes a viernes: el fin de semana no descuenta.
+	wk := admin.do("POST", base, map[string]any{"drug": "Vitamina", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "weekdays": []int{1, 2, 3, 4, 5}, "pills_stock": 3, "pills_per_day": 1}, 201)
+	if wk["runs_out_on"] != "2026-12-17" { // lun 14, mar 15, mié 16 → el jueves 17 falta
+		t.Errorf("días de semana: %v", wk)
+	}
+	admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "pills_stock": -1}, 400)
+	admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "stock_alert_days": 500}, 400)
+}

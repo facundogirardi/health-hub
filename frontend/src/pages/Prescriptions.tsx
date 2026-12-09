@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, CATEGORY_LABELS, fmtDate, today } from "../api";
+import { api, ApiError, CATEGORY_LABELS, fmtDate, fmtNum, today } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Doc, Prescription } from "../types";
 import { DocViewer } from "./Documents";
 import { DateInput } from "../components/DateInput";
 
-type Draft = Omit<Prescription, "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due"> & { id?: string };
+type Draft = Omit<Prescription, "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due"> & { id?: string; pills_left?: number };
 
 export const WEEKDAYS: [number, string][] = [[1, "Lu"], [2, "Ma"], [3, "Mi"], [4, "Ju"], [5, "Vi"], [6, "Sá"], [7, "Do"]];
 
@@ -23,7 +23,23 @@ const blank = (): Draft => ({
   medication: "", drug: "", presentation: "", dose: "", instructions: "", quantity: "", professional: "",
   valid_from: today(), valid_to: addDays(today(), 29), chronic: false, alarms: [], weekdays: [],
   remind_days: 7, remind_ref: "hasta", notes: "", document_ids: [],
+  pills_stock: 0, pills_per_day: 0, stock_alert_days: 5,
 });
+
+// Lo que acepta la API al crear o modificar (rechaza campos desconocidos como status o person_id).
+const INPUT_KEYS = ["medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
+const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+
+const pills = (n: number) => `${fmtNum(n, 1)} pastilla${n === 1 ? "" : "s"}`;
+
+/** Texto del stock de pastillas: cuántas quedan y cuándo se terminan (aparte del aviso de receta). */
+export function stockText(x: Prescription) {
+  if (!x.runs_out_on || x.status === "vencida") return "";
+  const n = daysUntil(x.runs_out_on);
+  if (n <= 0) return `Se terminaron las pastillas (${fmtDate(x.runs_out_on)}). Cargá las que compraste.`;
+  const when = `se terminan el ${fmtDate(x.runs_out_on)} (en ${n} día${n === 1 ? "" : "s"})`;
+  return x.stock_due ? `Quedan ${pills(x.pills_left)}: ${when}. Comprá más.` : `Quedan ${pills(x.pills_left)}, ${when}`;
+}
 
 export const rxName = (x: Pick<Prescription, "medication" | "drug">) => x.medication || x.drug;
 
@@ -64,22 +80,35 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
 
   // Renovar: copia la receta con la vigencia siguiente (mismo largo, empezando el día después).
   const renew = (x: Prescription) => {
-    const { id: _id, person_id: _p, created_at: _c, status: _s, remind_on: _r, remind_due: _d, ...rest } = x;
+    const { id: _id, person_id: _p, created_at: _c, status: _s, remind_on: _r, remind_due: _d, stock_date: _sd, runs_out_on: _ro, stock_alert_on: _sa, stock_due: _du, ...rest } = x;
     const len = daysUntil(x.valid_to) - daysUntil(x.valid_from);
     const from = x.valid_to < today() ? today() : addDays(x.valid_to, 1);
     setEdit({ ...rest, valid_from: from, valid_to: addDays(from, len), document_ids: [] });
   };
 
+  // Compró otra caja: se carga cuántas hay ahora y desde hoy se descuentan las tomas.
+  const restock = async (x: Prescription) => {
+    const v = prompt(`¿Cuántas pastillas de ${rxName(x)} tenés ahora?`, x.pills_per_day > 0 ? fmtNum(x.pills_left, 1) : "");
+    if (v === null) return;
+    const n = Number(v.replace(",", "."));
+    if (!Number.isFinite(n) || n < 0) return toast("Cantidad inválida");
+    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, pills_per_day: x.pills_per_day || Math.max(1, x.alarms.length), stock_alert_days: x.stock_alert_days || 5 });
+    toast("Stock actualizado");
+    load();
+    onChange();
+  };
+
   if (!list) return <div className="center"><div className="spinner" /></div>;
-  const current = list.filter((x) => x.status !== "vencida").sort((a, b) => Number(b.remind_due) - Number(a.remind_due) || a.valid_to.localeCompare(b.valid_to));
+  const current = list.filter((x) => x.status !== "vencida").sort((a, b) => Number(b.stock_due || b.remind_due) - Number(a.stock_due || a.remind_due) || a.valid_to.localeCompare(b.valid_to));
   const old = list.filter((x) => x.status === "vencida");
   const docById = new Map(docs.map((d) => [d.id, d]));
 
   const card = (x: Prescription) => {
     const [label, color] = STATUS[x.status];
     const rt = remindText(x);
+    const st = stockText(x);
     return (
-      <li key={x.id} className="rx" style={x.remind_due ? { borderColor: "var(--warn)" } : {}}>
+      <li key={x.id} className="rx" style={x.remind_due || x.stock_due ? { borderColor: "var(--warn)" } : {}}>
         <div>
           <div className="spread" style={{ alignItems: "baseline" }}>
             <h3>{rxName(x)}{x.medication && x.drug && <span className="muted" style={{ fontWeight: 400 }}> · {x.drug}</span>}</h3>
@@ -89,6 +118,7 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
           {x.instructions && <div className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}><b>Cómo tomarla:</b> {x.instructions}</div>}
           <div className="small" style={{ marginTop: 6 }}><b>Vigencia:</b> {fmtDate(x.valid_from)} al {fmtDate(x.valid_to)}</div>
           {rt && <div className="small" style={{ marginTop: 4, color: x.remind_due ? "var(--warn)" : undefined, fontWeight: x.remind_due ? 600 : 400 }}>🔔 {rt}</div>}
+          {st && <div className="small" style={{ marginTop: 4, color: x.stock_due ? "var(--danger)" : undefined, fontWeight: x.stock_due ? 600 : 400 }}>💊 {st}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
             {x.alarms.map((a) => <span className="chip" key={a}>⏰ {a}</span>)}
             {x.alarms.length > 0 && x.weekdays.length > 0 && <span className="chip">{WEEKDAYS.filter(([d]) => x.weekdays.includes(d)).map(([, l]) => l).join(" ")}</span>}
@@ -97,6 +127,7 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
           {x.notes && <div className="small muted" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{x.notes}</div>}
         </div>
         <div className="row" style={{ alignItems: "flex-start" }}>
+          {x.status !== "vencida" && <button className="ghost" onClick={() => restock(x)} title="Cargar cuántas pastillas tenés ahora">📦 Stock</button>}
           <button className="ghost" onClick={() => renew(x)} title="Cargar la receta siguiente">↻ Renovar</button>
           <button className="ghost" onClick={() => setEdit({ ...x })} aria-label="Editar">✎</button>
           <button className="ghost danger" onClick={() => remove(x)} aria-label="Borrar">🗑</button>
@@ -158,6 +189,9 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   };
   const toggleDoc = (id: string) => set("document_ids", f.document_ids.includes(id) ? f.document_ids.filter((x) => x !== id) : [...f.document_ids, id]);
 
+  // Stock: se muestra lo que queda hoy; si se cambia, el servidor toma la cantidad como contada hoy.
+  const [count, setCount] = useState(draft.pills_left !== undefined && draft.pills_per_day > 0 ? fmtNum(draft.pills_left, 1) : f.pills_stock ? String(f.pills_stock) : "");
+  const [counted, setCounted] = useState(false);
   const remindOn = f.remind_days > 0 ? addDays(f.remind_ref === "desde" ? f.valid_from : f.valid_to, -f.remind_days) : "";
 
   const save = async (e: React.FormEvent) => {
@@ -166,7 +200,12 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
     setError("");
     try {
       const { id, ...body } = f;
-      const payload = { ...body, alarms: f.alarms.filter(Boolean), remind_days: Number(f.remind_days) || 0 };
+      const stockN = Number(count.replace(",", ".")) || 0;
+      const perDay = Number(f.pills_per_day) || (counted && stockN > 0 ? Math.max(1, f.alarms.filter(Boolean).length) : 0);
+      const payload = {
+        ...toInput(body as Partial<Prescription>), alarms: f.alarms.filter(Boolean), remind_days: Number(f.remind_days) || 0,
+        pills_stock: counted || !id ? stockN : f.pills_stock, pills_per_day: perDay, stock_alert_days: Number(f.stock_alert_days) || 0,
+      };
       const x = id
         ? await api.put<Prescription>(`/api/persons/${personId}/prescriptions/${id}`, payload)
         : await api.post<Prescription>(`/api/persons/${personId}/prescriptions`, payload);
@@ -248,6 +287,23 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
             </select>
           </div>
           <div className="muted small">{remindOn ? `El aviso llega el ${fmtDate(remindOn)}.` : "Con 0 días no hay aviso."}</div>
+        </fieldset>
+
+        <fieldset className="box">
+          <legend>💊 Stock de pastillas</legend>
+          <div className="row small">
+            Tengo
+            <input inputMode="decimal" value={count} onChange={(e) => { setCount(e.target.value); setCounted(true); }} style={{ width: 80 }} aria-label="Pastillas que quedan" placeholder="30" />
+            pastillas y tomo
+            <input inputMode="decimal" value={f.pills_per_day || ""} onChange={(e) => set("pills_per_day", Number(e.target.value.replace(",", ".")) || 0)} style={{ width: 64 }} aria-label="Pastillas por día" placeholder={String(Math.max(1, f.alarms.filter(Boolean).length))} />
+            por día
+          </div>
+          <div className="row small">
+            Avisarme
+            <input type="number" min={0} max={120} value={f.stock_alert_days} onChange={(e) => set("stock_alert_days", Number(e.target.value))} style={{ width: 72 }} aria-label="Días antes de quedarme sin pastillas" />
+            días antes de quedarme sin pastillas
+          </div>
+          <div className="muted small">Es un aviso aparte del de pedir receta. Con los días de toma elegidos arriba se descuentan solo esos días. Cuando compres, actualizá la cantidad.</div>
         </fieldset>
 
         <label>Notas<textarea rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></label>

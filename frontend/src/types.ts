@@ -74,6 +74,14 @@ export interface Prescription {
   status: "futura" | "vigente" | "vencida";
   remind_on: string;
   remind_due: boolean;
+  pills_stock: number;
+  pills_per_day: number;
+  stock_date: string;
+  stock_alert_days: number;
+  pills_left: number;
+  runs_out_on: string;
+  stock_alert_on: string;
+  stock_due: boolean;
 }
 
 export interface Doc {
