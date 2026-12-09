@@ -266,3 +266,11 @@ fieldset.kind-fields legend + * { clear: both; }
 .modal, .card, .tile { animation: rise 0.18s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .modal, .card, .tile { animation: none; } button, .quick-add .ic { transition: none; } }
+
+/* Control de pastillas */
+.pill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.pill-card { display: flex; flex-direction: column; gap: 10px; border: 2px solid transparent; }
+.pill-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; background: var(--surface-2); border-radius: 18px; padding: 12px 6px; }
+.pill-nums .big { font-size: 28px; font-weight: 500; line-height: 1.1; }
+.pill-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pill-bar span { display: block; height: 100%; border-radius: 999px; transition: width 0.4s; }

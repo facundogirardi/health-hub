@@ -39,6 +39,7 @@ type prescriptionInput struct {
 	PillsStock     *float64 `json:"pills_stock"`
 	PillsPerDay    *float64 `json:"pills_per_day"`
 	StockAlertDays *int     `json:"stock_alert_days"`
+	StockCounted   bool     `json:"stock_counted"` // "las acabo de contar": reinicia el conteo aunque la cantidad sea la misma
 }
 
 func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *model.Prescription) error {
@@ -97,7 +98,7 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 			return errors.New("la cantidad de pastillas tiene que ser entre 0 y 100000")
 		}
 		// Cambiar la cantidad es "las conté hoy": desde hoy se descuentan las tomas.
-		if *in.PillsStock != x.PillsStock || x.StockDate == "" {
+		if in.StockCounted || *in.PillsStock != x.PillsStock || x.StockDate == "" {
 			x.PillsStock, x.StockDate = *in.PillsStock, s.now().In(argentina).Format("2006-01-02")
 		}
 	}
