@@ -10,6 +10,8 @@ data class User(
     @SerialName("display_name") val displayName: String = "",
     val role: String = "member",
     @SerialName("must_change_password") val mustChangePassword: Boolean = false,
+    val disabled: Boolean = false,
+    @SerialName("last_login") val lastLogin: String = "",
 )
 
 @Serializable
@@ -122,6 +124,8 @@ data class MetricType(
     val unit: String = "",
     val group: String = "",
     val agg: String = "avg",
+    val min: Double = 0.0,
+    val max: Double = 0.0,
 )
 
 @Serializable
@@ -181,4 +185,36 @@ val RECORD_LABELS = mapOf(
 val CATEGORY_LABELS = mapOf(
     "estudio" to "Estudio", "laboratorio" to "Laboratorio", "imagen" to "Imagen", "receta" to "Receta",
     "informe" to "Informe", "certificado" to "Certificado", "vacunas" to "Vacunas", "otro" to "Otro",
+)
+
+@Serializable
+data class AuditEntry(
+    val id: String = "",
+    val time: String = "",
+    val username: String = "",
+    val action: String = "",
+    val target: String = "",
+    val ip: String = "",
+)
+
+@Serializable
+data class AppStats(
+    val uptime: String = "",
+    val requests: Long = 0,
+    val errors: Long = 0,
+    @SerialName("p50_ms") val p50Ms: Double = 0.0,
+    @SerialName("p95_ms") val p95Ms: Double = 0.0,
+    val events: Map<String, Long> = emptyMap(),
+)
+
+@Serializable
+data class AdminOverview(
+    val version: String = "",
+    val users: Int = 0,
+    @SerialName("active_users_30d") val activeUsers30d: Int = 0,
+    val documents: Int = 0,
+    @SerialName("document_bytes") val documentBytes: Long = 0,
+    @SerialName("storage_limit_bytes") val storageLimitBytes: Long = 0,
+    val audit: List<AuditEntry>? = null,
+    val app: AppStats = AppStats(),
 )

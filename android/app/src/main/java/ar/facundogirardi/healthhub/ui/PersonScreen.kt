@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,7 +87,7 @@ fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> 
                 TABS.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) }) }
             }
             when (tab) {
-                0 -> SummaryTab(api, pid, meta)
+                0 -> SummaryTab(api, pid, meta, snack)
                 1 -> RecordsTab(api, pid, snack)
                 2 -> PrescriptionsTab(api, pid, snack)
                 3 -> DocumentsTab(api, pid, meta, snack)
@@ -117,12 +118,22 @@ private fun KV(k: String, v: String) {
 // ---------- Resumen ----------
 
 @Composable
-private fun SummaryTab(api: Api, pid: String, meta: Meta) {
+private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState) {
     val ov = rememberLoad(pid) { api.overview(pid) }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checkup by remember { mutableStateOf(false) }
     LoadView(ov) { o ->
+        if (checkup) CheckupDialog(api, pid, o.person.heightCm, meta, onDismiss = { checkup = false }, onDone = {
+            checkup = false
+            ov.reload()
+            scope.launch { snack.showSnackbar("Control guardado") }
+        })
         PullToRefreshBox(isRefreshing = ov.refreshing, onRefresh = ov.reload) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+                item {
+                    Button(onClick = { checkup = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("＋ Cargar control (presión, peso, glucemia…)") }
+                }
                 item { Basics(o) }
                 val p = o.person
                 if (!p.allergies.isNullOrEmpty() || !p.conditions.isNullOrEmpty()) item {

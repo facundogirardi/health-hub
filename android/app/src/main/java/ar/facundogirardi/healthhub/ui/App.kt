@@ -67,6 +67,7 @@ sealed interface Screen {
     data object ChangePassword : Screen
     data object Home : Screen
     data object Settings : Screen
+    data object Admin : Screen
     data class PersonDetail(val id: String, val name: String) : Screen
 }
 
@@ -97,7 +98,8 @@ fun HealthHubApp(api: Api) {
                 Screen.Login -> LoginScreen(api, onLoggedIn, onSettings = { go(Screen.Settings) })
                 Screen.ChangePassword -> ChangePasswordScreen(api, user, forced = user?.mustChangePassword == true, onDone = { u -> user = u; reset(Screen.Home) })
                 Screen.Home -> HomeScreen(api, user, onOpen = { go(Screen.PersonDetail(it.id, it.name)) }, onSettings = { go(Screen.Settings) })
-                Screen.Settings -> SettingsScreen(api, user, meta, onBack = { back() }, onLogout = { user = null; reset(Screen.Login) }, onChangePassword = { go(Screen.ChangePassword) })
+                Screen.Settings -> SettingsScreen(api, user, meta, onBack = { back() }, onLogout = { user = null; reset(Screen.Login) }, onChangePassword = { go(Screen.ChangePassword) }, onAdmin = { go(Screen.Admin) })
+                Screen.Admin -> AdminScreen(api, user, onBack = { back() })
                 is Screen.PersonDetail -> PersonScreen(api, s.id, s.name, meta, onBack = { back() })
             }
         }
@@ -276,7 +278,7 @@ private fun PersonCard(p: Person, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingsScreen(api: Api, user: User?, meta: Meta, onBack: () -> Unit, onLogout: () -> Unit, onChangePassword: () -> Unit) {
+private fun SettingsScreen(api: Api, user: User?, meta: Meta, onBack: () -> Unit, onLogout: () -> Unit, onChangePassword: () -> Unit, onAdmin: () -> Unit) {
     var server by remember { mutableStateOf(api.server) }
     var saved by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -285,6 +287,7 @@ private fun SettingsScreen(api: Api, user: User?, meta: Meta, onBack: () -> Unit
         Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (user != null) {
                 Text("${user.displayName} (@${user.username})", style = MaterialTheme.typography.titleMedium)
+                if (user.role == "admin") Button(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("⚙ Administración: usuarios y estado") }
                 OutlinedButton(onClick = onChangePassword, modifier = Modifier.fillMaxWidth()) { Text("Cambiar contraseña") }
                 OutlinedButton(onClick = { scope.launch { api.logout(); Reminders.clear(ctx); onLogout() } }, modifier = Modifier.fillMaxWidth()) { Text("Cerrar sesión") }
             }

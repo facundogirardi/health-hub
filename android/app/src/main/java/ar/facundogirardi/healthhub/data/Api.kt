@@ -160,6 +160,45 @@ class Api(context: Context) {
         send(Request.Builder().url(url("/api/persons/$pid/prescriptions/$id")).delete().build())
     }
 
+    /** Carga un control: valores de métricas de un día (peso, presión, glucemia…). */
+    suspend fun addMetrics(pid: String, date: String, values: Map<String, Double>) {
+        val body = buildJsonObject {
+            put("date", JsonPrimitive(date))
+            put("values", buildJsonObject { values.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/persons/$pid/metrics")).post(body).build())
+    }
+
+    // ---- administración (solo admin)
+
+    suspend fun users(): List<User> = get("/api/users")
+
+    suspend fun adminOverview(): AdminOverview = get("/api/admin/overview")
+
+    suspend fun createUser(username: String, displayName: String, password: String, role: String) {
+        val body = buildJsonObject {
+            put("username", JsonPrimitive(username))
+            put("display_name", JsonPrimitive(displayName))
+            put("password", JsonPrimitive(password))
+            put("role", JsonPrimitive(role))
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/users")).post(body).build())
+    }
+
+    /** Cambia rol, habilitado o contraseña (la nueva queda como temporal). */
+    suspend fun updateUser(id: String, role: String? = null, disabled: Boolean? = null, password: String? = null) {
+        val body = buildJsonObject {
+            role?.let { put("role", JsonPrimitive(it)) }
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
+            password?.let { put("password", JsonPrimitive(it)) }
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/users/$id")).patch(body).build())
+    }
+
+    suspend fun deleteUser(id: String) {
+        send(Request.Builder().url(url("/api/users/$id")).delete().build())
+    }
+
     /** Descarga un documento al caché privado de la app (se comparte con el visor por FileProvider). */
     suspend fun download(doc: Doc): File = withContext(Dispatchers.IO) {
         val dir = File(cacheDir, "docs").apply { mkdirs() }
