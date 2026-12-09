@@ -156,6 +156,7 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
                                 "hasta " + fmtDate(x.validTo),
                             ).joinToString(" · ")
                             Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (x.stockDue) Text("💊 " + stockText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                             if (x.remindDue) Text("🔔 " + remindText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }

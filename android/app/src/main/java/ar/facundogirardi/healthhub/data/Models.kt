@@ -79,6 +79,14 @@ data class Prescription(
     val status: String = "",
     @SerialName("remind_on") val remindOn: String = "",
     @SerialName("remind_due") val remindDue: Boolean = false,
+    @SerialName("pills_stock") val pillsStock: Double = 0.0,
+    @SerialName("pills_per_day") val pillsPerDay: Double = 0.0,
+    @SerialName("stock_date") val stockDate: String = "",
+    @SerialName("stock_alert_days") val stockAlertDays: Int = 0,
+    @SerialName("pills_left") val pillsLeft: Double = 0.0,
+    @SerialName("runs_out_on") val runsOutOn: String = "",
+    @SerialName("stock_alert_on") val stockAlertOn: String = "",
+    @SerialName("stock_due") val stockDue: Boolean = false,
 ) {
     val name: String get() = medication.ifBlank { drug }
 }
@@ -102,6 +110,9 @@ data class PrescriptionInput(
     @SerialName("remind_ref") val remindRef: String,
     val notes: String,
     @SerialName("document_ids") val documentIds: List<String>,
+    @SerialName("pills_stock") val pillsStock: Double? = null,
+    @SerialName("pills_per_day") val pillsPerDay: Double? = null,
+    @SerialName("stock_alert_days") val stockAlertDays: Int? = null,
 )
 
 @Serializable

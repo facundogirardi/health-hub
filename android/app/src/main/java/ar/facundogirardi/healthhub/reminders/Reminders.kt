@@ -39,6 +39,8 @@ object Reminders {
     const val CHANNEL_RENEW = "recetas"
     const val KIND_DOSE = "dose"
     const val KIND_RENEW = "renew"
+    const val CHANNEL_STOCK = "stock"
+    const val KIND_STOCK = "stock"
     private const val RENEW_HOUR = 9
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true }
@@ -72,7 +74,7 @@ object Reminders {
         reschedule(ctx)
     }
 
-    fun hasAnyReminder(list: List<Prescription>) = list.any { it.status != "vencida" && (it.alarms.isNotEmpty() || it.remindDays > 0) }
+    fun hasAnyReminder(list: List<Prescription>) = list.any { it.status != "vencida" && (it.alarms.isNotEmpty() || it.remindDays > 0 || (it.stockAlertDays > 0 && it.pillsPerDay > 0)) }
 
     fun canNotify(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -99,6 +101,15 @@ object Reminders {
                 val text = listOf(x.dose, x.instructions).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Hora de tomar ${x.name}" }
                 plan["$KIND_DOSE|${x.id}|$t"] = Planned(millis(at), KIND_DOSE, "💊 $t · $who${x.name}", text)
             }
+            // Aviso de stock: aparte del de pedir receta. La clave cambia al reponer (otra fecha de fin).
+            stockAt(x, now)?.let { at ->
+                val key = "$KIND_STOCK|${x.id}|${x.stockAlertOn}|${x.runsOutOn}"
+                if (key !in notified) {
+                    val text = "${who}las pastillas se terminan el ${fmt(x.runsOutOn)}. Comprá más y actualizá el stock en la app."
+                    val planned = Planned(millis(at), KIND_STOCK, "💊 Se termina ${x.name}", text)
+                    if (at.isAfter(now)) plan[key] = planned else dueNow += key to planned
+                }
+            }
             val renewKey = "$KIND_RENEW|${x.id}|${x.remindOn}"
             val at = renewAt(x, now) ?: continue
             if (renewKey in notified) continue
@@ -116,7 +127,7 @@ object Reminders {
         for (key in previous - plan.keys) am.cancel(pending(ctx, key, null))
         for ((key, pl) in plan) setAlarm(am, pl.at, pending(ctx, key, pl))
         // Se descartan las marcas de avisos de recetas que ya no existen.
-        val live = cached(ctx).map { "$KIND_RENEW|${it.id}|${it.remindOn}" }.toSet()
+        val live = cached(ctx).flatMap { listOf("$KIND_RENEW|${it.id}|${it.remindOn}", "$KIND_STOCK|${it.id}|${it.stockAlertOn}|${it.runsOutOn}") }.toSet()
         notified.retainAll(live)
         p.edit { putStringSet("scheduled", plan.keys); putStringSet("notified", notified) }
 
@@ -127,7 +138,7 @@ object Reminders {
     /** Muestra la notificación. Los avisos de receta se marcan para no repetirlos. */
     @SuppressLint("MissingPermission")
     fun show(ctx: Context, key: String, kind: String, title: String, text: String) {
-        if (kind == KIND_RENEW) {
+        if (kind == KIND_RENEW || kind == KIND_STOCK) {
             val p = prefs(ctx)
             p.edit { putStringSet("notified", p.getStringSet("notified", emptySet()).orEmpty() + key) }
         }
@@ -138,7 +149,7 @@ object Reminders {
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(ctx, if (kind == KIND_DOSE) CHANNEL_DOSE else CHANNEL_RENEW)
+        val n = NotificationCompat.Builder(ctx, when (kind) { KIND_DOSE -> CHANNEL_DOSE; KIND_STOCK -> CHANNEL_STOCK; else -> CHANNEL_RENEW })
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -179,6 +190,15 @@ object Reminders {
         return on.atTime(RENEW_HOUR, 0)
     }
 
+    /** Momento del aviso de stock (a las 9), o null si no corresponde. */
+    fun stockAt(x: Prescription, now: LocalDateTime): LocalDateTime? {
+        if (x.stockAlertDays <= 0 || x.stockAlertOn.isBlank() || x.status == "vencida") return null
+        val on = runCatching { LocalDate.parse(x.stockAlertOn) }.getOrNull() ?: return null
+        val out = runCatching { LocalDate.parse(x.runsOutOn) }.getOrNull() ?: return null
+        if (now.toLocalDate().isAfter(out.plusDays(7))) return null
+        return on.atTime(RENEW_HOUR, 0)
+    }
+
     private fun fmt(iso: String) = runCatching { LocalDate.parse(iso).format(dayFmt) }.getOrDefault(iso)
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -209,6 +229,11 @@ object Reminders {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_DOSE, "Tomas de medicación", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Alarmas en los horarios de cada receta"
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_STOCK, "Stock de medicación", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Aviso de los días antes de quedarse sin pastillas"
             },
         )
         nm.createNotificationChannel(

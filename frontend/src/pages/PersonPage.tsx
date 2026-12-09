@@ -5,7 +5,7 @@ import { api, fmtBytes, fmtDate, fmtNum, RECORD_LABELS } from "../api";
 import { personColor, useApp } from "../App";
 import type { Overview } from "../types";
 import { Records } from "./Records";
-import { Prescriptions, remindText, rxName } from "./Prescriptions";
+import { Prescriptions, remindText, rxName, stockText } from "./Prescriptions";
 import { Documents } from "./Documents";
 import { Metrics } from "./Metrics";
 import { Sharing } from "./Sharing";
@@ -88,6 +88,11 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
       {ov.prescriptions.filter((x) => x.remind_due).map((x) => (
         <div key={x.id} className="notice" style={{ borderColor: "var(--warn)" }} role="note">
           <b style={{ color: "var(--warn)" }}>🔔 {rxName(x)}:</b> {remindText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver recetas</a>
+        </div>
+      ))}
+      {ov.prescriptions.filter((x) => x.stock_due).map((x) => (
+        <div key={"s" + x.id} className="notice" style={{ borderColor: "var(--danger)" }} role="alert">
+          <b style={{ color: "var(--danger)" }}>💊 {rxName(x)}:</b> {stockText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver recetas</a>
         </div>
       ))}
       <div className="tiles">

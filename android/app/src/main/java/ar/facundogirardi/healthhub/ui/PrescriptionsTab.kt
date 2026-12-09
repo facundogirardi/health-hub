@@ -102,6 +102,25 @@ fun remindText(x: Prescription): String {
     return "Aviso para pedir otra receta el ${fmtDate(x.remindOn)}"
 }
 
+/** Texto del stock de pastillas (aparte del aviso para pedir receta). */
+fun stockText(x: Prescription): String {
+    if (x.runsOutOn.isBlank() || x.status == "vencida") return ""
+    val n = runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(x.runsOutOn)) }.getOrDefault(0L)
+    if (n <= 0) return "Se terminaron las pastillas (${fmtDate(x.runsOutOn)}). Cargá las que compraste."
+    val left = fmtNum(x.pillsLeft) + if (x.pillsLeft == 1.0) " pastilla" else " pastillas"
+    val whenTxt = "se terminan el ${fmtDate(x.runsOutOn)} (en $n día${if (n == 1L) "" else "s"})"
+    return if (x.stockDue) "Quedan $left: $whenTxt. Comprá más." else "Quedan $left, $whenTxt"
+}
+
+fun Prescription.toInput(pillsStock: Double? = this.pillsStock) = PrescriptionInput(
+    medication = medication, drug = drug, presentation = presentation, dose = dose, instructions = instructions, quantity = quantity,
+    professional = professional, validFrom = validFrom, validTo = validTo, chronic = chronic, alarms = alarms, weekdays = weekdays,
+    remindDays = remindDays, remindRef = remindRef, notes = notes, documentIds = documentIds,
+    pillsStock = pillsStock, pillsPerDay = pillsPerDay, stockAlertDays = stockAlertDays,
+)
+
+private fun num(s: String): Double? = s.trim().replace(",", ".").toDoubleOrNull()
+
 private fun statusLabel(x: Prescription) = when (x.status) {
     "vigente" -> "Vigente"
     "futura" -> "Todavía no vigente"
@@ -112,7 +131,7 @@ private fun statusLabel(x: Prescription) = when (x.status) {
 private fun plusDays(iso: String, n: Long) = runCatching { LocalDate.parse(iso).plusDays(n).toString() }.getOrDefault(iso)
 
 // En Argentina una receta común vale 30 días.
-private fun blankRx() = Prescription(validFrom = today(), validTo = plusDays(today(), 29), remindDays = 7, remindRef = "hasta")
+private fun blankRx() = Prescription(validFrom = today(), validTo = plusDays(today(), 29), remindDays = 7, remindRef = "hasta", stockAlertDays = 5)
 
 /** La receta siguiente: misma indicación, vigencia del mismo largo a partir del día después. */
 private fun renewed(x: Prescription): Prescription {
@@ -126,6 +145,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
     val data = rememberLoad(pid) { api.prescriptions(pid) }
     var editing by remember { mutableStateOf<Prescription?>(null) }
     var deleting by remember { mutableStateOf<Prescription?>(null) }
+    var restocking by remember { mutableStateOf<Prescription?>(null) }
     var showOld by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -135,7 +155,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
 
     Box(Modifier.fillMaxSize()) {
         LoadView(data) { list ->
-            val current = list.filter { it.status != "vencida" }.sortedWith(compareByDescending<Prescription> { it.remindDue }.thenBy { it.validTo })
+            val current = list.filter { it.status != "vencida" }.sortedWith(compareByDescending<Prescription> { it.stockDue || it.remindDue }.thenBy { it.validTo })
             val old = list.filter { it.status == "vencida" }
             PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = data.reload) {
                 LazyColumn(
@@ -144,11 +164,11 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (current.isEmpty()) item { Empty("No hay recetas vigentes. Cargá una con el botón de abajo: medicamento, cómo tomarla, vigencia, alarmas y aviso para pedir la próxima.") }
-                    items(current, key = { it.id }) { x -> RxCard(x, onEdit = { editing = x }, onRenew = { editing = renewed(x) }, onDelete = { deleting = x }) }
+                    items(current, key = { it.id }) { x -> RxCard(x, onEdit = { editing = x }, onRenew = { editing = renewed(x) }, onDelete = { deleting = x }, onRestock = { restocking = x }) }
                     if (old.isNotEmpty()) item {
                         TextButton(onClick = { showOld = !showOld }) { Text((if (showOld) "▾" else "▸") + " Vencidas (${old.size})") }
                     }
-                    if (showOld) items(old, key = { it.id }) { x -> RxCard(x, onEdit = { editing = x }, onRenew = { editing = renewed(x) }, onDelete = { deleting = x }) }
+                    if (showOld) items(old, key = { it.id }) { x -> RxCard(x, onEdit = { editing = x }, onRenew = { editing = renewed(x) }, onDelete = { deleting = x }, onRestock = { restocking = x }) }
                 }
             }
         }
@@ -170,6 +190,39 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                 snack.showSnackbar("Receta guardada")
             }
         })
+    }
+    restocking?.let { x ->
+        var count by remember(x.id) { mutableStateOf(if (x.pillsPerDay > 0) fmtNum(x.pillsLeft) else "") }
+        var perDay by remember(x.id) { mutableStateOf(if (x.pillsPerDay > 0) fmtNum(x.pillsPerDay) else maxOf(1, x.alarms.size).toString()) }
+        AlertDialog(
+            onDismissRequest = { restocking = null },
+            title = { Text("📦 Stock de ${x.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("¿Cuántas pastillas tenés ahora? Desde hoy se descuentan las tomas.", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(count, { count = it }, label = { Text("Pastillas que tengo") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(perDay, { perDay = it }, label = { Text("Pastillas por día") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val n = num(count) ?: return@TextButton
+                    val pd = num(perDay)?.takeIf { it > 0 } ?: return@TextButton
+                    restocking = null
+                    scope.launch {
+                        try {
+                            api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = x.stockAlertDays.takeIf { it > 0 } ?: 5).toInput(pillsStock = n))
+                            data.reload()
+                            syncReminders(api, ctx)
+                            snack.showSnackbar("Stock actualizado")
+                        } catch (e: ApiException) {
+                            if (e.code == 401) onAuthLost() else snack.showSnackbar(e.message ?: "Error")
+                        }
+                    }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { restocking = null }) { Text("Cancelar") } },
+        )
     }
     deleting?.let { x ->
         AlertDialog(
@@ -197,12 +250,12 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
 }
 
 @Composable
-private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onDelete: () -> Unit) {
+private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onDelete: () -> Unit, onRestock: () -> Unit) {
     val ctx = LocalContext.current
     var enabled by remember(x.id) { mutableStateOf(!Reminders.isMuted(ctx, x.id)) }
     Card(
         Modifier.fillMaxWidth(),
-        colors = if (x.remindDue) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer) else CardDefaults.cardColors(),
+        colors = if (x.stockDue) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer) else if (x.remindDue) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer) else CardDefaults.cardColors(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(statusLabel(x) + if (x.chronic) " · crónica" else "", style = MaterialTheme.typography.labelMedium, color = if (x.status == "vencida") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
@@ -214,6 +267,8 @@ private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onD
             Text("Vigencia: ${fmtDate(x.validFrom)} al ${fmtDate(x.validTo)}", style = MaterialTheme.typography.bodyMedium)
             val rt = remindText(x)
             if (rt.isNotBlank()) Text("🔔 $rt", style = MaterialTheme.typography.bodyMedium, fontWeight = if (x.remindDue) FontWeight.Bold else FontWeight.Normal, color = if (x.remindDue) WARN else MaterialTheme.colorScheme.onSurface)
+            val st = stockText(x)
+            if (st.isNotBlank()) Text("💊 $st", style = MaterialTheme.typography.bodyMedium, fontWeight = if (x.stockDue) FontWeight.Bold else FontWeight.Normal, color = if (x.stockDue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             if (x.alarms.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     x.alarms.forEach { AssistChip(onClick = {}, label = { Text("⏰ $it") }) }
@@ -221,7 +276,7 @@ private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onD
                 }
             }
             if (x.notes.isNotBlank()) Text(x.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (x.status != "vencida" && (x.alarms.isNotEmpty() || x.remindDays > 0)) {
+            if (x.status != "vencida" && (x.alarms.isNotEmpty() || x.remindDays > 0 || x.stockAlertDays > 0)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Alarmas y avisos en este teléfono", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = enabled, onCheckedChange = { enabled = it; Reminders.setMuted(ctx, x.id, !it) })
@@ -229,6 +284,7 @@ private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onD
             }
             HorizontalDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (x.status != "vencida") TextButton(onClick = onRestock) { Text("📦 Stock") }
                 TextButton(onClick = onRenew) { Text("↻ Renovar") }
                 TextButton(onClick = onEdit) { Text("Editar") }
                 TextButton(onClick = onDelete) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
@@ -273,6 +329,10 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
     var remindDays by remember { mutableStateOf(x.remindDays.toString()) }
     var remindRef by remember { mutableStateOf(x.remindRef.ifBlank { "hasta" }) }
     var notes by remember { mutableStateOf(x.notes) }
+    var count by remember { mutableStateOf(if (x.pillsPerDay > 0) fmtNum(x.pillsLeft) else if (x.pillsStock > 0) fmtNum(x.pillsStock) else "") }
+    var counted by remember { mutableStateOf(false) }
+    var perDay by remember { mutableStateOf(if (x.pillsPerDay > 0) fmtNum(x.pillsPerDay) else "") }
+    var stockDays by remember { mutableStateOf(x.stockAlertDays.toString()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -349,6 +409,21 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                     if (remindOn.isNotBlank()) "El aviso llega el ${fmtDate(remindOn)} a las 9." else "Con 0 días no hay aviso.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                HorizontalDivider()
+                Text("💊 Stock de pastillas", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(count, { count = it; counted = true }, label = { Text("Tengo") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(perDay, { perDay = it }, label = { Text("Por día") }, placeholder = { Text(maxOf(1, alarms.size).toString()) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        stockDays, { s -> stockDays = s.filter { it.isDigit() }.take(3) },
+                        label = { Text("Días") }, singleLine = true, modifier = Modifier.width(90.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Text("días antes de quedarme sin pastillas")
+                }
+                Text("Aviso aparte del de pedir receta. Cuando compres, actualizá la cantidad.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notas") }, modifier = Modifier.fillMaxWidth())
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -358,6 +433,10 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
             TextButton(enabled = !busy, onClick = {
                 if (medication.isBlank() && drug.isBlank()) { error = "Cargá el medicamento o la droga"; return@TextButton }
                 if (days > 120) { error = "El aviso puede ser hasta 120 días antes"; return@TextButton }
+                val sDays = stockDays.trim().toIntOrNull() ?: 0
+                if (sDays > 120) { error = "El aviso de stock puede ser hasta 120 días antes"; return@TextButton }
+                val stockN = num(count) ?: 0.0
+                val pd = num(perDay) ?: if ((counted || x.id.isEmpty()) && stockN > 0) maxOf(1, alarms.size).toDouble() else 0.0
                 busy = true
                 error = null
                 scope.launch {
@@ -369,6 +448,7 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                                 instructions = instructions.trim(), quantity = quantity.trim(), professional = professional.trim(),
                                 validFrom = from, validTo = to, chronic = chronic, alarms = alarms, weekdays = weekdays,
                                 remindDays = days, remindRef = remindRef, notes = notes.trim(), documentIds = x.documentIds,
+                                pillsStock = if (counted || x.id.isEmpty()) stockN else x.pillsStock, pillsPerDay = pd, stockAlertDays = sDays,
                             ),
                         )
                         onSaved()
