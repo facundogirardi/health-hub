@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, fmtBytes, fmtNum } from "../api";
+import { api, ApiError, fmtBytes, fmtDateTime, fmtNum } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { AdminOverview, User } from "../types";
@@ -39,7 +39,7 @@ function Status({ audit }: { audit: boolean }) {
           <tbody>
             {o.audit.map((e) => (
               <tr key={e.id}>
-                <td style={{ whiteSpace: "nowrap" }}>{new Date(e.time).toLocaleString("es-AR")}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(e.time)}</td>
                 <td>{e.username || "—"}</td>
                 <td><span className={"chip" + (e.action.includes("fallido") ? " alert" : "")}>{e.action}</span></td>
                 <td className="small muted">{e.target}</td>
@@ -119,7 +119,7 @@ function Users() {
                   </select>
                 </td>
                 <td>{u.disabled ? <span className="chip alert">Deshabilitado</span> : u.must_change_password ? <span className="chip">Clave temporal</span> : <span className="chip">Activo</span>}</td>
-                <td className="small muted">{u.last_login && !u.last_login.startsWith("0001") ? new Date(u.last_login).toLocaleString("es-AR") : "nunca"}</td>
+                <td className="small muted">{(u.last_login && fmtDateTime(u.last_login)) || "nunca"}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   {u.id !== me.id && <>
                     <button className="ghost" onClick={() => setResetting(u)}>Resetear clave</button>

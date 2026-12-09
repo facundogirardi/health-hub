@@ -232,7 +232,7 @@ private fun RxCard(x: Prescription, onEdit: () -> Unit, onRenew: () -> Unit, onD
 }
 
 @Composable
-private fun DateButton(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+fun DateButton(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     OutlinedButton(modifier = modifier, onClick = {
         val d = runCatching { LocalDate.parse(value) }.getOrDefault(LocalDate.now())

@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Doc, HealthRecord } from "../types";
 import { DocViewer } from "./Documents";
+import { DateInput } from "../components/DateInput";
 
 type Draft = Omit<HealthRecord, "id" | "person_id" | "created_at"> & { id?: string };
 
@@ -128,7 +129,7 @@ function RecordEditor({ personId, draft, docs, onClose, onSaved }: { personId: s
     <Modal title={f.id ? "Editar registro" : "Nuevo registro"} onClose={onClose}>
       <form onSubmit={save} className="stack">
         <div className="form">
-          <label>Fecha *<input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} required /></label>
+          <label>Fecha *<DateInput value={f.date} onChange={(v) => set("date", v)} required /></label>
           <label>Tipo *<select value={f.type} onChange={(e) => set("type", e.target.value)}>{meta.record_types.map((t) => <option key={t} value={t}>{RECORD_LABELS[t]}</option>)}</select></label>
           <label className="full">Título *<input value={f.title} onChange={(e) => set("title", e.target.value)} required placeholder="Ej.: Control anual, Hemograma completo, Vacuna antigripal" /></label>
           <label>Profesional<input value={f.professional} onChange={(e) => set("professional", e.target.value)} /></label>

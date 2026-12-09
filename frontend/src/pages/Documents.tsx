@@ -3,6 +3,7 @@ import { api, ApiError, CATEGORY_LABELS, fmtBytes, fmtDate, today } from "../api
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Doc } from "../types";
+import { DateInput } from "../components/DateInput";
 
 const fileUrl = (personId: string, d: Doc, download = false) => `/api/persons/${personId}/documents/${d.id}/file${download ? "?download=1" : ""}`;
 
@@ -79,7 +80,7 @@ export function Documents({ personId, onChange }: { personId: string; onChange: 
         <h2 style={{ margin: 0 }}>Subir estudios, recetas o informes</h2>
         <div className="form">
           <label>Categoría<select value={category} onChange={(e) => setCategory(e.target.value)}>{meta.document_categories.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}</select></label>
-          <label>Fecha del estudio<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>Fecha del estudio<DateInput value={date} onChange={setDate} /></label>
           <label>Descripción (opcional)<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ej.: Ecografía abdominal" /></label>
         </div>
         <div

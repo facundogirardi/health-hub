@@ -91,7 +91,8 @@ fun Empty(text: String) {
 }
 
 private val es = Locale.forLanguageTag("es-AR")
-private val dateFmt = DateTimeFormatter.ofPattern("d MMM yyyy", es)
+// Fechas siempre como DD/MM/AAAA.
+private val dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy", es)
 
 fun fmtDate(iso: String): String = runCatching { LocalDate.parse(iso.take(10)).format(dateFmt) }.getOrDefault(iso)
 

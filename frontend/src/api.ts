@@ -45,6 +45,14 @@ export const fmtDate = (iso: string) => {
   return `${d}/${m}/${y}`;
 };
 
+/** Fecha y hora local como DD/MM/AAAA HH:MM. */
+export const fmtDateTime = (iso: string) => {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime()) || d.getFullYear() < 1900) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 export const fmtNum = (v: number, dec = 0) =>
   v.toLocaleString("es-AR", { maximumFractionDigits: dec, minimumFractionDigits: 0 });
 

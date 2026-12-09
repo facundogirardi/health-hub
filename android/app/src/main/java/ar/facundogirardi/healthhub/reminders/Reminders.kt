@@ -43,7 +43,7 @@ object Reminders {
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true }
     private val listSer = ListSerializer(Prescription.serializer())
-    private val dayFmt = DateTimeFormatter.ofPattern("d/M", Locale.forLanguageTag("es-AR"))
+    private val dayFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.forLanguageTag("es-AR"))
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 

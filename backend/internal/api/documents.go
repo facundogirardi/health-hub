@@ -94,7 +94,7 @@ func (s *Server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		date = s.now().UTC().Format("2006-01-02")
 	}
 	if !validDate(date) {
-		writeErr(w, 400, "fecha inválida (AAAA-MM-DD)")
+		writeErr(w, 400, "fecha inválida")
 		return
 	}
 	recordID := r.FormValue("record_id")

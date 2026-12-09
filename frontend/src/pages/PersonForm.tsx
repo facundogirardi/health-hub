@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, today } from "../api";
 import { COLORS, useApp } from "../App";
 import type { Contact, Medication, Person } from "../types";
+import { DateInput } from "../components/DateInput";
 
 const RELATIONS = ["yo", "pareja", "hijo/a", "madre", "padre", "hermano/a", "abuelo/a", "otro"];
 const BLOOD = ["", "0+", "0-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
@@ -68,7 +69,7 @@ export function PersonForm({ person, onSaved, onCancel }: { person?: Person; onS
         <label>Relación
           <select value={f.relation} onChange={(e) => set("relation", e.target.value)}>{RELATIONS.map((r) => <option key={r}>{r}</option>)}</select>
         </label>
-        <label>Fecha de nacimiento<input type="date" value={f.birth_date} onChange={(e) => set("birth_date", e.target.value)} /></label>
+        <label>Fecha de nacimiento<DateInput value={f.birth_date} max={today()} onChange={(v) => set("birth_date", v)} /></label>
         <label>Sexo
           <select value={f.sex} onChange={(e) => set("sex", e.target.value)}><option value="">—</option><option>femenino</option><option>masculino</option><option>otro</option></select>
         </label>

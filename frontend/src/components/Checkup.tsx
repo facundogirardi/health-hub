@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, ApiError, fmtNum, today } from "../api";
 import { useApp } from "../App";
 import { Modal } from "./Modal";
+import { DateInput } from "./DateInput";
 
 // Los valores que se toman en un control: en la consulta, en la farmacia o en casa.
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -57,7 +58,7 @@ export function CheckupModal({ personId, heightCm, onClose, onDone }: { personId
     <Modal title="Cargar control" onClose={onClose}>
       <form onSubmit={save} className="stack">
         <p className="muted small" style={{ margin: 0 }}>Completá solo lo que mediste. Queda en Métricas y en la Evolución.</p>
-        <label style={{ maxWidth: 220 }}>Fecha<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} required /></label>
+        <label style={{ maxWidth: 220 }}>Fecha<DateInput value={date} max={today()} onChange={setDate} required /></label>
         <fieldset className="bp">
           <legend>Presión arterial (mmHg)</legend>
           <input inputMode="numeric" aria-label="Máxima (sistólica)" placeholder="Máx. 120" value={vals.bp_sys ?? ""} onChange={(e) => set("bp_sys", e.target.value)} autoFocus />
