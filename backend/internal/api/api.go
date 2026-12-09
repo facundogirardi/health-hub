@@ -105,6 +105,12 @@ func (s *Server) Handler() http.Handler {
 	a("PUT /api/persons/{pid}/records/{rid}", s.updateRecord)
 	a("DELETE /api/persons/{pid}/records/{rid}", s.deleteRecord)
 
+	a("GET /api/prescriptions", s.allPrescriptions)
+	a("GET /api/persons/{pid}/prescriptions", s.listPrescriptions)
+	a("POST /api/persons/{pid}/prescriptions", s.createPrescription)
+	a("PUT /api/persons/{pid}/prescriptions/{xid}", s.updatePrescription)
+	a("DELETE /api/persons/{pid}/prescriptions/{xid}", s.deletePrescription)
+
 	a("GET /api/persons/{pid}/documents", s.listDocuments)
 	a("POST /api/persons/{pid}/documents", s.uploadDocument)
 	a("PUT /api/persons/{pid}/documents/{did}", s.updateDocument)

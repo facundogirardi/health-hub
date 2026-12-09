@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,6 +58,7 @@ import ar.facundogirardi.healthhub.data.ApiException
 import ar.facundogirardi.healthhub.data.Meta
 import ar.facundogirardi.healthhub.data.Person
 import ar.facundogirardi.healthhub.data.User
+import ar.facundogirardi.healthhub.reminders.Reminders
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -226,6 +228,7 @@ private fun ChangePasswordScreen(api: Api, user: User?, forced: Boolean, onDone:
 @Composable
 private fun HomeScreen(api: Api, user: User?, onOpen: (Person) -> Unit, onSettings: () -> Unit) {
     val persons = rememberLoad { api.persons() }
+    ReminderSync(api)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -277,19 +280,20 @@ private fun SettingsScreen(api: Api, user: User?, meta: Meta, onBack: () -> Unit
     var server by remember { mutableStateOf(api.server) }
     var saved by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     Scaffold(topBar = { TopAppBar(title = { Text("Ajustes") }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ Volver") } }) }) { pad ->
         Column(Modifier.padding(pad).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (user != null) {
                 Text("${user.displayName} (@${user.username})", style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(onClick = onChangePassword, modifier = Modifier.fillMaxWidth()) { Text("Cambiar contraseña") }
-                OutlinedButton(onClick = { scope.launch { api.logout(); onLogout() } }, modifier = Modifier.fillMaxWidth()) { Text("Cerrar sesión") }
+                OutlinedButton(onClick = { scope.launch { api.logout(); Reminders.clear(ctx); onLogout() } }, modifier = Modifier.fillMaxWidth()) { Text("Cerrar sesión") }
             }
             Text("Servidor", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(server, { server = it; saved = false }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             Text("Si desplegaste health-hub en tu propio proyecto, poné acá su URL (https).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 enabled = server.startsWith("https://") && server.trimEnd('/') != api.server,
-                onClick = { api.server = server; api.clearSession(); saved = true; onLogout() },
+                onClick = { api.server = server; api.clearSession(); Reminders.clear(ctx); saved = true; onLogout() },
             ) { Text("Guardar servidor") }
             if (saved) Text("Guardado")
             Spacer(Modifier.height(16.dp))

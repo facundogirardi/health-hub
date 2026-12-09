@@ -16,6 +16,8 @@ func TestNoAPIAccessWithoutLogin(t *testing.T) {
 		"GET /api/persons/X", "PUT /api/persons/X", "DELETE /api/persons/X", "GET /api/persons/X/overview",
 		"GET /api/persons/X/members", "POST /api/persons/X/members", "DELETE /api/persons/X/members/Y",
 		"GET /api/persons/X/records", "POST /api/persons/X/records", "PUT /api/persons/X/records/Y", "DELETE /api/persons/X/records/Y",
+		"GET /api/prescriptions", "GET /api/persons/X/prescriptions", "POST /api/persons/X/prescriptions",
+		"PUT /api/persons/X/prescriptions/Y", "DELETE /api/persons/X/prescriptions/Y",
 		"GET /api/persons/X/documents", "POST /api/persons/X/documents", "PUT /api/persons/X/documents/Y",
 		"GET /api/persons/X/documents/Y/file", "DELETE /api/persons/X/documents/Y",
 		"GET /api/persons/X/metrics", "POST /api/persons/X/metrics", "DELETE /api/persons/X/metrics/2026-01-01/steps",

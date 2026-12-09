@@ -52,6 +52,56 @@ data class HealthRecord(
     @SerialName("document_ids") val documentIds: List<String>? = null,
 )
 
+/** Receta cargada a mano. status, remind_on y remind_due los calcula el servidor. */
+@Serializable
+data class Prescription(
+    val id: String = "",
+    @SerialName("person_id") val personId: String = "",
+    @SerialName("person_name") val personName: String = "",
+    val medication: String = "",
+    val drug: String = "",
+    val presentation: String = "",
+    val dose: String = "",
+    val instructions: String = "",
+    val quantity: String = "",
+    val professional: String = "",
+    @SerialName("valid_from") val validFrom: String = "",
+    @SerialName("valid_to") val validTo: String = "",
+    val chronic: Boolean = false,
+    val alarms: List<String> = emptyList(),
+    val weekdays: List<Int> = emptyList(),
+    @SerialName("remind_days") val remindDays: Int = 0,
+    @SerialName("remind_ref") val remindRef: String = "hasta",
+    val notes: String = "",
+    @SerialName("document_ids") val documentIds: List<String> = emptyList(),
+    val status: String = "",
+    @SerialName("remind_on") val remindOn: String = "",
+    @SerialName("remind_due") val remindDue: Boolean = false,
+) {
+    val name: String get() = medication.ifBlank { drug }
+}
+
+/** Lo que se manda al crear o modificar una receta. */
+@Serializable
+data class PrescriptionInput(
+    val medication: String,
+    val drug: String,
+    val presentation: String,
+    val dose: String,
+    val instructions: String,
+    val quantity: String,
+    val professional: String,
+    @SerialName("valid_from") val validFrom: String,
+    @SerialName("valid_to") val validTo: String,
+    val chronic: Boolean,
+    val alarms: List<String>,
+    val weekdays: List<Int>,
+    @SerialName("remind_days") val remindDays: Int,
+    @SerialName("remind_ref") val remindRef: String,
+    val notes: String,
+    @SerialName("document_ids") val documentIds: List<String>,
+)
+
 @Serializable
 data class Doc(
     val id: String = "",
@@ -111,6 +161,7 @@ data class Overview(
     @SerialName("recent_records") val recentRecords: List<HealthRecord>? = null,
     @SerialName("metric_stats") val metricStats: List<Stat>? = null,
     @SerialName("series_90d") val series90d: List<MetricDay>? = null,
+    val prescriptions: List<Prescription>? = null,
 )
 
 @Serializable

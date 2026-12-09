@@ -5,13 +5,14 @@ import { api, fmtBytes, fmtDate, fmtNum, RECORD_LABELS } from "../api";
 import { personColor, useApp } from "../App";
 import type { Overview } from "../types";
 import { Records } from "./Records";
+import { Prescriptions, remindText, rxName } from "./Prescriptions";
 import { Documents } from "./Documents";
 import { Metrics } from "./Metrics";
 import { Sharing } from "./Sharing";
 import { PersonForm } from "./PersonForm";
 
 const TABS: [string, string][] = [
-  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
+  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["recetas", "Recetas"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
 ];
 
 export function PersonPage({ id, tab, action }: { id: string; tab: string; action?: string }) {
@@ -49,6 +50,7 @@ export function PersonPage({ id, tab, action }: { id: string; tab: string; actio
       {tab === "resumen" && <Summary ov={ov} onChange={load} />}
       {tab === "evolucion" && <Evolution person={p} />}
       {tab === "historia" && <Records personId={id} onChange={load} startNew={action === "nuevo"} />}
+      {tab === "recetas" && <Prescriptions personId={id} onChange={load} startNew={action === "nueva"} />}
       {tab === "documentos" && <Documents personId={id} onChange={load} />}
       {tab === "metricas" && <Metrics person={p} />}
       {tab === "datos" && <PersonForm person={p} onSaved={() => { load(); go(`/p/${id}`); }} onCancel={() => go(`/p/${id}`)} />}
@@ -71,6 +73,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
         <button className="primary" onClick={() => setCheckup(true)}>➕ Cargar control</button>
         <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
         <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
+        <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>💊 Cargar receta</button>
         <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
       </div>
       {checkup && <CheckupModal personId={p.id} heightCm={p.height_cm} onClose={() => setCheckup(false)} onDone={() => { setCheckup(false); onChange(); }} />}
@@ -79,6 +82,11 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
           <b style={{ color: "var(--danger)" }}>⚠ Alergias:</b> {p.allergies!.join(", ")}
         </div>
       )}
+      {ov.prescriptions.filter((x) => x.remind_due).map((x) => (
+        <div key={x.id} className="notice" style={{ borderColor: "var(--warn)" }} role="note">
+          <b style={{ color: "var(--warn)" }}>🔔 {rxName(x)}:</b> {remindText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver recetas</a>
+        </div>
+      ))}
       <div className="tiles">
         <div className="tile"><div className="k">Registros clínicos</div><div className="v">{ov.record_count}</div><div className="d">{Object.entries(ov.records_by_type).map(([k, n]) => `${n} ${RECORD_LABELS[k]?.toLowerCase() ?? k}`).slice(0, 3).join(" · ") || "—"}</div></div>
         <div className="tile"><div className="k">Estudios y PDFs</div><div className="v">{ov.document_count}</div><div className="d">{fmtBytes(ov.document_bytes)}</div></div>
@@ -98,6 +106,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
             <dt>Grupo sanguíneo</dt><dd>{p.blood_type ? <b>{p.blood_type}</b> : <a href={`#/p/${p.id}/datos`}>Completar</a>}</dd>
             <dt>Condiciones</dt><dd>{p.conditions?.length ? p.conditions.join(", ") : "—"}</dd>
             <dt>Medicación</dt><dd>{p.medications?.length ? p.medications.map((m) => <div key={m.name}><b>{m.name}</b> {m.dose}{m.notes && <span className="muted"> · {m.notes}</span>}</div>) : "—"}</dd>
+            <dt>Recetas</dt><dd>{ov.prescriptions.length ? ov.prescriptions.map((x) => <div key={x.id}><b>{rxName(x)}</b> {x.dose}{x.alarms.length > 0 && <span className="muted"> · ⏰ {x.alarms.join(", ")}</span>}<span className="muted small"> · hasta {fmtDate(x.valid_to)}</span></div>) : <a href={`#/p/${p.id}/recetas/nueva`}>Cargar</a>}</dd>
             <dt>Altura</dt><dd>{p.height_cm ? `${p.height_cm} cm` : "—"}</dd>
             <dt>DNI</dt><dd>{p.document_id || "—"}</dd>
             <dt>Emergencias</dt><dd>{p.contacts?.length ? p.contacts.map((c) => <div key={c.name}>{c.name} {c.relation && <span className="muted">({c.relation})</span>} {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}</div>) : "—"}</dd>

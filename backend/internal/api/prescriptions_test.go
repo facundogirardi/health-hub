@@ -1,0 +1,91 @@
+package api
+
+import (
+	"testing"
+	"time"
+)
+
+func TestRecetas(t *testing.T) {
+	ts, s := newServer(t)
+	// 15/12/2026 01:00 UTC es todavía 14/12 en Argentina.
+	s.now = func() time.Time { return time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC) }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	admin.do("POST", "/api/users", map[string]string{"username": "marta", "password": "Temporal-456"}, 201)
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	rx := admin.do("POST", base, map[string]any{
+		"medication": "Losacor", "drug": "Losartán", "presentation": "comp. 50 mg x 30", "dose": "1 comprimido",
+		"instructions": "Con el desayuno y la cena", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "chronic": true,
+		"alarms": []string{"20:00", "08:00", "08:00"}, "weekdays": []int{1, 2, 3, 4, 5, 6, 7}, "remind_days": 16,
+	}, 201)
+	if rx["status"] != "vigente" || rx["remind_ref"] != "hasta" || rx["remind_on"] != "2026-12-14" || rx["remind_due"] != true {
+		t.Errorf("receta: %v", rx)
+	}
+	if a := rx["alarms"].([]any); len(a) != 2 || a[0] != "08:00" {
+		t.Errorf("alarmas ordenadas y sin repetir: %v", a)
+	}
+	if len(rx["weekdays"].([]any)) != 0 {
+		t.Errorf("los 7 días equivalen a todos los días: %v", rx["weekdays"])
+	}
+
+	// Aviso respecto de la fecha «desde» de la próxima receta.
+	next := admin.do("POST", base, map[string]any{"drug": "Losartán", "valid_from": "2027-01-01", "valid_to": "2027-01-30", "remind_days": 10, "remind_ref": "desde"}, 201)
+	if next["status"] != "futura" || next["remind_on"] != "2026-12-22" || next["remind_due"] != false {
+		t.Errorf("receta futura: %v", next)
+	}
+	admin.do("POST", base, map[string]any{"drug": "Amoxicilina", "valid_from": "2026-10-01", "valid_to": "2026-10-10"}, 201)
+
+	for _, bad := range []map[string]any{
+		{"valid_from": "2026-12-01", "valid_to": "2026-12-30"},                                              // sin medicamento ni droga
+		{"drug": "x", "valid_from": "2026-12-30", "valid_to": "2026-12-01"},                                 // hasta < desde
+		{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "alarms": []string{"25:00"}},    // hora inválida
+		{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "weekdays": []int{0}},           // día inválido
+		{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "remind_days": 500},             // aviso fuera de rango
+		{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "remind_ref": "ayer"},           // referencia inválida
+		{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "document_ids": []string{"no"}}, // adjunto ajeno
+	} {
+		admin.do("POST", base, bad, 400)
+	}
+
+	if n := len(admin.list(base)); n != 3 {
+		t.Errorf("quiero 3 recetas, hay %d", n)
+	}
+	ov := admin.do("GET", "/api/persons/"+p["id"].(string)+"/overview", nil, 200)
+	if n := len(ov["prescriptions"].([]any)); n != 2 {
+		t.Errorf("el resumen muestra solo las no vencidas: %d", n)
+	}
+	all := admin.list("/api/prescriptions")
+	if len(all) != 3 || all[0].(map[string]any)["person_name"] != "Abuela" {
+		t.Errorf("todas las recetas: %v", all)
+	}
+
+	// Modificar y borrar.
+	id := rx["id"].(string)
+	upd := admin.do("PUT", base+"/"+id, map[string]any{"medication": "Losacor", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "alarms": []string{"09:30"}}, 200)
+	if upd["remind_on"] != "" || len(upd["alarms"].([]any)) != 1 {
+		t.Errorf("modificada: %v", upd)
+	}
+
+	// Otro usuario no ve ni toca las recetas.
+	ma := login(t, ts.URL, "marta", "Temporal-456")
+	ma.do("POST", "/api/auth/password", map[string]string{"current": "Temporal-456", "new": "Rosales-clave-99"}, 200)
+	ma.do("GET", base, nil, 404)
+	ma.do("PUT", base+"/"+id, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30"}, 404)
+	ma.do("DELETE", base+"/"+id, nil, 404)
+	if len(ma.list("/api/prescriptions")) != 0 {
+		t.Error("marta no debería ver recetas ajenas")
+	}
+	// Ni a través de su propia ficha con el ID de una receta ajena.
+	mp := ma.do("POST", "/api/persons", map[string]any{"name": "Marta"}, 201)
+	ma.do("DELETE", "/api/persons/"+mp["id"].(string)+"/prescriptions/"+id, nil, 404)
+
+	admin.do("DELETE", base+"/"+id, nil, 204)
+	admin.do("DELETE", base+"/"+id, nil, 404)
+
+	// Al borrar la persona se borran sus recetas.
+	admin.do("DELETE", "/api/persons/"+p["id"].(string), nil, 204)
+	if len(admin.list("/api/prescriptions")) != 0 {
+		t.Error("las recetas deberían borrarse con la persona")
+	}
+}

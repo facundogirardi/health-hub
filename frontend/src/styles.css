@@ -194,3 +194,9 @@ button.chip { cursor: pointer; font: inherit; font-size: 12px; }
 fieldset.bp { border: 0; padding: 0; margin: 0; display: flex; align-items: center; gap: 8px; max-width: 320px; }
 fieldset.bp legend { font-size: 13px; color: var(--text-secondary); padding: 0; margin-bottom: 4px; }
 fieldset.bp input { width: 120px; }
+
+/* Recetas */
+.timeline li.rx { grid-template-columns: 1fr auto; }
+fieldset.box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+fieldset.box legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
+@media (max-width: 640px) { .timeline li.rx { grid-template-columns: 1fr; } }
