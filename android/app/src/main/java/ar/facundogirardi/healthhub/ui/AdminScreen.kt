@@ -64,7 +64,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val ADMIN_TABS = listOf("Usuarios", "Estado", "Auditoría")
-private val dateTime = DateTimeFormatter.ofPattern("d MMM yyyy HH:mm", Locale.forLanguageTag("es-AR"))
+private val dateTime = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-AR"))
 
 private fun fmtTime(iso: String): String =
     runCatching { OffsetDateTime.parse(iso) }.getOrNull()?.takeIf { it.year > 1 }

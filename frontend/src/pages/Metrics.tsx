@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { Chart, type Series } from "../components/Chart";
 import { Modal } from "../components/Modal";
 import type { ImportResult, MetricDay, MetricType, Person, Stat } from "../types";
+import { DateInput } from "../components/DateInput";
 
 const RANGES: [string, string][] = [["30", "30 días"], ["90", "90 días"], ["365", "1 año"], ["all", "Todo"]];
 
@@ -232,7 +233,7 @@ function ManualEntry({ personId, onClose, onDone }: { personId: string; onClose:
   return (
     <Modal title="Cargar valores a mano" onClose={onClose}>
       <form onSubmit={save} className="stack">
-        <label style={{ maxWidth: 220 }}>Fecha<input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} required /></label>
+        <label style={{ maxWidth: 220 }}>Fecha<DateInput value={date} max={today()} onChange={setDate} required /></label>
         <div className="form">
           {types.map((t) => (
             <label key={t.key}>{t.label} ({t.unit})

@@ -42,7 +42,7 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 		return errors.New("cargá el medicamento o la droga")
 	}
 	if !validDate(in.ValidFrom) || !validDate(in.ValidTo) {
-		return errors.New("fechas de vigencia inválidas (AAAA-MM-DD)")
+		return errors.New("fechas de vigencia inválidas")
 	}
 	if in.ValidTo < in.ValidFrom {
 		return errors.New("la vigencia «hasta» no puede ser anterior a «desde»")

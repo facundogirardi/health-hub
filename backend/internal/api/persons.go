@@ -39,7 +39,7 @@ func (in personInput) apply(p *model.Person) error {
 		return errors.New("el nombre es obligatorio")
 	}
 	if in.BirthDate != "" && !validDate(in.BirthDate) {
-		return errors.New("fecha de nacimiento inválida (AAAA-MM-DD)")
+		return errors.New("fecha de nacimiento inválida")
 	}
 	if !slices.Contains(bloodTypes, strings.ToUpper(in.BloodType)) {
 		return errors.New("grupo sanguíneo inválido")
@@ -352,7 +352,7 @@ type recordInput struct {
 
 func (s *Server) applyRecord(r *http.Request, in recordInput, rec *model.Record) error {
 	if !validDate(in.Date) {
-		return errors.New("fecha inválida (AAAA-MM-DD)")
+		return errors.New("fecha inválida")
 	}
 	if !slices.Contains(model.RecordTypes, in.Type) {
 		return errors.New("tipo de registro inválido")

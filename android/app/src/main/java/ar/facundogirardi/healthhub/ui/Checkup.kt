@@ -101,7 +101,7 @@ fun CheckupDialog(api: Api, pid: String, heightCm: Double, meta: Meta, onDismiss
                     DatePickerDialog(ctx, { _, y, m, day -> date = LocalDate.of(y, m + 1, day).toString() }, d.year, d.monthValue - 1, d.dayOfMonth)
                         .apply { datePicker.maxDate = System.currentTimeMillis() }
                         .show()
-                }) { Text("Fecha: ${fmtDate(date)}") }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Fecha: ${fmtDate(date)}") }
                 Text("Presión arterial (mmHg)", style = MaterialTheme.typography.titleSmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(vals["bp_sys"].orEmpty(), { vals["bp_sys"] = it }, label = { Text("Máx.") }, placeholder = { Text("120") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))

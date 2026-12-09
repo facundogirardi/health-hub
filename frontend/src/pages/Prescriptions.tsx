@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Doc, Prescription } from "../types";
 import { DocViewer } from "./Documents";
+import { DateInput } from "../components/DateInput";
 
 type Draft = Omit<Prescription, "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due"> & { id?: string };
 
@@ -202,8 +203,8 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
           <label className="full">Cómo tomarla<textarea rows={2} value={f.instructions} onChange={(e) => set("instructions", e.target.value)} placeholder="Ej.: cada 12 horas, con comida, durante 30 días" /></label>
           <label>Cantidad recetada<input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} placeholder="Ej.: 2 cajas" /></label>
           <label>Médico/a<input value={f.professional} onChange={(e) => set("professional", e.target.value)} /></label>
-          <label>Vigencia desde *<input type="date" value={f.valid_from} onChange={(e) => set("valid_from", e.target.value)} required /></label>
-          <label>Vigencia hasta *<input type="date" value={f.valid_to} min={f.valid_from} onChange={(e) => set("valid_to", e.target.value)} required /></label>
+          <label>Vigencia desde *<DateInput value={f.valid_from} onChange={(v) => set("valid_from", v)} required /></label>
+          <label>Vigencia hasta *<DateInput value={f.valid_to} min={f.valid_from} onChange={(v) => set("valid_to", v)} required /></label>
           <label className="check full"><input type="checkbox" checked={f.chronic} onChange={(e) => set("chronic", e.target.checked)} /> Tratamiento prolongado (hay que renovar la receta)</label>
         </div>
 

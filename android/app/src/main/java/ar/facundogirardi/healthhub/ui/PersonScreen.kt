@@ -381,7 +381,7 @@ private fun UploadDialog(api: Api, pid: String, uri: Uri, meta: Meta, onDismiss:
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     cats.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(CATEGORY_LABELS[c] ?: c) }) }
                 }
-                OutlinedTextField(date, { date = it }, label = { Text("Fecha (AAAA-MM-DD)") }, singleLine = true)
+                DateButton("Fecha del estudio", date, { date = it }, Modifier.fillMaxWidth())
                 OutlinedTextField(description, { description = it }, label = { Text("Descripción (opcional)") })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
