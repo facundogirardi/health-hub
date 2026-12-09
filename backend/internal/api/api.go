@@ -128,7 +128,24 @@ func (s *Server) Handler() http.Handler {
 	if s.cfg.StaticDir != "" {
 		mux.Handle("/", spa(s.cfg.StaticDir))
 	}
-	return s.observe(securityHeaders(csrf(mux)))
+	return s.observe(securityHeaders(csrf(s.denyByDefault(mux))))
+}
+
+// publicAPI son las únicas rutas de /api que responden sin sesión.
+var publicAPI = map[string]bool{"/api/health": true, "/api/meta": true, "/api/auth/login": true}
+
+// denyByDefault es una segunda capa: aunque una ruta nueva se registre sin requireUser,
+// nada de /api responde sin una sesión válida, salvo las rutas de publicAPI.
+func (s *Server) denyByDefault(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !publicAPI[r.URL.Path] {
+			if _, ok := s.currentUser(r); !ok {
+				writeErr(w, http.StatusUnauthorized, "sesión vencida o inexistente")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ---- middleware

@@ -140,6 +140,12 @@ func TestFlujoCompleto(t *testing.T) {
 	ma.do("POST", "/api/auth/password", map[string]string{"current": "Temporal-456", "new": "Rosales-clave-99"}, 200)
 	ma.do("GET", "/api/persons/"+pid, nil, 404)
 	ma.do("GET", "/api/persons/"+pid+"/documents", nil, 404)
+	// tampoco por URL directa a cualquier otra parte de una ficha ajena
+	for _, p := range []string{"/overview", "/records", "/metrics", "/metrics/export", "/members"} {
+		ma.do("GET", "/api/persons/"+pid+p, nil, 404)
+	}
+	ma.do("POST", "/api/persons/"+pid+"/records", map[string]string{"date": "2026-01-01", "type": "consulta", "title": "x"}, 404)
+	ma.do("POST", "/api/persons/"+pid+"/metrics", map[string]any{"date": "2026-01-01", "values": map[string]float64{"steps": 1}}, 404)
 	if len(ma.list("/api/persons")) != 0 {
 		t.Error("marta no debería ver personas")
 	}
