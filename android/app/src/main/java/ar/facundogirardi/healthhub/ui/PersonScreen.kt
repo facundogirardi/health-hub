@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -71,7 +72,7 @@ import ar.facundogirardi.healthhub.data.RECORD_LABELS
 import ar.facundogirardi.healthhub.data.Stat
 import kotlinx.coroutines.launch
 
-private val TABS = listOf("Resumen", "Historia", "Documentos", "Métricas")
+private val TABS = listOf("Resumen", "Historia", "Recetas", "Documentos", "Métricas")
 
 @Composable
 fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> Unit) {
@@ -82,13 +83,14 @@ fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> 
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            PrimaryTabRow(selectedTabIndex = tab) {
+            PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 TABS.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) }) }
             }
             when (tab) {
-                0 -> SummaryTab(api, pid, meta)
+                0 -> SummaryTab(api, pid, meta, snack)
                 1 -> RecordsTab(api, pid, snack)
-                2 -> DocumentsTab(api, pid, meta, snack)
+                2 -> PrescriptionsTab(api, pid, snack)
+                3 -> DocumentsTab(api, pid, meta, snack)
                 else -> MetricsTab(api, pid, meta)
             }
         }
@@ -116,12 +118,22 @@ private fun KV(k: String, v: String) {
 // ---------- Resumen ----------
 
 @Composable
-private fun SummaryTab(api: Api, pid: String, meta: Meta) {
+private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState) {
     val ov = rememberLoad(pid) { api.overview(pid) }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checkup by remember { mutableStateOf(false) }
     LoadView(ov) { o ->
+        if (checkup) CheckupDialog(api, pid, o.person.heightCm, meta, onDismiss = { checkup = false }, onDone = {
+            checkup = false
+            ov.reload()
+            scope.launch { snack.showSnackbar("Control guardado") }
+        })
         PullToRefreshBox(isRefreshing = ov.refreshing, onRefresh = ov.reload) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+                item {
+                    Button(onClick = { checkup = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("＋ Cargar control (presión, peso, glucemia…)") }
+                }
                 item { Basics(o) }
                 val p = o.person
                 if (!p.allergies.isNullOrEmpty() || !p.conditions.isNullOrEmpty()) item {
@@ -129,6 +141,20 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             p.allergies.orEmpty().forEach { AssistChip(onClick = {}, label = { Text("⚠ $it") }) }
                             p.conditions.orEmpty().forEach { AssistChip(onClick = {}, label = { Text(it) }) }
+                        }
+                    }
+                }
+                val rxs = o.prescriptions.orEmpty()
+                if (rxs.isNotEmpty()) item {
+                    Section("Recetas") {
+                        rxs.forEach { x ->
+                            Text(x.name + if (x.dose.isNotBlank()) " — ${x.dose}" else "", fontWeight = FontWeight.Medium)
+                            val line = listOfNotNull(
+                                if (x.alarms.isNotEmpty()) "⏰ " + x.alarms.joinToString(", ") else null,
+                                "hasta " + fmtDate(x.validTo),
+                            ).joinToString(" · ")
+                            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (x.remindDue) Text("🔔 " + remindText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }

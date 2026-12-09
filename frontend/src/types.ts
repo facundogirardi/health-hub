@@ -51,6 +51,31 @@ export interface HealthRecord {
   created_at: string;
 }
 
+export interface Prescription {
+  id: string;
+  person_id: string;
+  medication: string;
+  drug: string;
+  presentation: string;
+  dose: string;
+  instructions: string;
+  quantity: string;
+  professional: string;
+  valid_from: string;
+  valid_to: string;
+  chronic: boolean;
+  alarms: string[];
+  weekdays: number[];
+  remind_days: number;
+  remind_ref: "hasta" | "desde";
+  notes: string;
+  document_ids: string[];
+  created_at: string;
+  status: "futura" | "vigente" | "vencida";
+  remind_on: string;
+  remind_due: boolean;
+}
+
 export interface Doc {
   id: string;
   person_id: string;
@@ -116,6 +141,7 @@ export interface Overview {
   recent_documents: Doc[];
   metric_stats: Stat[];
   series_90d: MetricDay[];
+  prescriptions: Prescription[];
 }
 
 export interface ImportResult {

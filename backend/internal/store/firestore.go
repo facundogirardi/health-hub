@@ -19,6 +19,7 @@ const (
 	colSessions  = "sessions"
 	colPersons   = "persons"
 	colRecords   = "records"
+	colRx        = "prescriptions"
 	colDocuments = "documents"
 	colMetrics   = "metric_days"
 	colAudit     = "audit"
@@ -85,6 +86,7 @@ func all[T any](it *firestore.DocumentIterator, setID func(*T, string)) ([]T, er
 func setUserID(u *model.User, id string)         { u.ID = id }
 func setPersonID(p *model.Person, id string)     { p.ID = id }
 func setRecordID(r *model.Record, id string)     { r.ID = id }
+func setRxID(x *model.Prescription, id string)   { x.ID = id }
 func setDocumentID(d *model.Document, id string) { d.ID = id }
 func setSessionID(x *model.Session, id string)   { x.ID = id }
 func setAuditID(a *model.AuditEntry, id string)  { a.ID = id }
@@ -232,7 +234,7 @@ func (s *Firestore) UpdatePerson(ctx context.Context, p model.Person) error {
 }
 
 func (s *Firestore) DeletePerson(ctx context.Context, id string) error {
-	for _, col := range []string{colRecords, colDocuments, colMetrics} {
+	for _, col := range []string{colRecords, colRx, colDocuments, colMetrics} {
 		if err := s.deleteWhere(ctx, s.c.Collection(col).Where("person_id", "==", id)); err != nil {
 			return err
 		}
@@ -270,6 +272,38 @@ func (s *Firestore) UpdateRecord(ctx context.Context, r model.Record) error {
 
 func (s *Firestore) DeleteRecord(ctx context.Context, id string) error {
 	_, err := s.c.Collection(colRecords).Doc(id).Delete(ctx)
+	return err
+}
+
+// ---- recetas
+
+func (s *Firestore) ListPrescriptions(ctx context.Context, personID string) ([]model.Prescription, error) {
+	xs, err := all(s.c.Collection(colRx).Where("person_id", "==", personID).Documents(ctx), setRxID)
+	if err != nil {
+		return nil, err
+	}
+	SortPrescriptions(xs)
+	return xs, nil
+}
+
+func (s *Firestore) GetPrescription(ctx context.Context, id string) (model.Prescription, error) {
+	return get(ctx, s.c, colRx, id, setRxID)
+}
+
+func (s *Firestore) CreatePrescription(ctx context.Context, x model.Prescription) (model.Prescription, error) {
+	x.ID, x.CreatedAt, x.UpdatedAt = NewID(), now(), now()
+	_, err := s.c.Collection(colRx).Doc(x.ID).Set(ctx, x)
+	return x, err
+}
+
+func (s *Firestore) UpdatePrescription(ctx context.Context, x model.Prescription) error {
+	x.UpdatedAt = now()
+	_, err := s.c.Collection(colRx).Doc(x.ID).Set(ctx, x)
+	return err
+}
+
+func (s *Firestore) DeletePrescription(ctx context.Context, id string) error {
+	_, err := s.c.Collection(colRx).Doc(id).Delete(ctx)
 	return err
 }
 

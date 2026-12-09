@@ -1,13 +1,26 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
 import { personColor, useApp } from "../App";
+import type { Prescription } from "../types";
+import { remindText, rxName } from "./Prescriptions";
 
 export function Home() {
   const { user, persons } = useApp();
+  const [due, setDue] = useState<(Prescription & { person_name: string })[]>([]);
+  useEffect(() => {
+    api.get<(Prescription & { person_name: string })[]>("/api/prescriptions").then((xs) => setDue(xs.filter((x) => x.remind_due))).catch(() => {});
+  }, [persons.length]);
   return (
     <div className="stack">
       <div>
         <h1>Hola, {user.display_name}</h1>
         <p className="muted">Elegí una persona para ver su historia clínica, estudios y métricas, o agregá a alguien de tu familia.</p>
       </div>
+      {due.map((x) => (
+        <a key={x.id} href={`#/p/${x.person_id}/recetas`} className="notice" style={{ borderColor: "var(--warn)", color: "inherit", textDecoration: "none" }}>
+          <b style={{ color: "var(--warn)" }}>🔔 {x.person_name} · {rxName(x)}:</b> {remindText(x)}
+        </a>
+      ))}
       {persons.length === 0 ? (
         <div className="card empty">
           <h2>Todavía no cargaste a nadie</h2>

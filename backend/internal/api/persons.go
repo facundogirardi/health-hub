@@ -255,6 +255,8 @@ type overview struct {
 	RecentDocs    []model.Document  `json:"recent_documents"`
 	Stats         []fit.Stat        `json:"metric_stats"`
 	Series        []model.MetricDay `json:"series_90d"`
+	// Recetas vigentes o futuras (las vencidas quedan en la pestaña Recetas).
+	Prescriptions []model.Prescription `json:"prescriptions"`
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -283,6 +285,17 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		RecentRecords: first(recs, 5), RecentDocs: first(docs, 5), Stats: fit.Summarize(days, today), Series: days}
 	if o.Series == nil {
 		o.Series = []model.MetricDay{}
+	}
+	rxs, err := s.prescriptionsOf(r, p.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	o.Prescriptions = []model.Prescription{}
+	for _, x := range rxs {
+		if x.Status != "vencida" {
+			o.Prescriptions = append(o.Prescriptions, x)
+		}
 	}
 	if o.Stats == nil {
 		o.Stats = []fit.Stat{}

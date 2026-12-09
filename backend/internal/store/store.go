@@ -40,7 +40,7 @@ type Store interface {
 	GetPerson(ctx context.Context, id string) (model.Person, error)
 	CreatePerson(ctx context.Context, p model.Person) (model.Person, error)
 	UpdatePerson(ctx context.Context, p model.Person) error
-	DeletePerson(ctx context.Context, id string) error // borra también registros, documentos y métricas
+	DeletePerson(ctx context.Context, id string) error // borra también registros, recetas, documentos y métricas
 
 	// Historia clínica
 	ListRecords(ctx context.Context, personID string) ([]model.Record, error)
@@ -48,6 +48,13 @@ type Store interface {
 	CreateRecord(ctx context.Context, r model.Record) (model.Record, error)
 	UpdateRecord(ctx context.Context, r model.Record) error
 	DeleteRecord(ctx context.Context, id string) error
+
+	// Recetas
+	ListPrescriptions(ctx context.Context, personID string) ([]model.Prescription, error)
+	GetPrescription(ctx context.Context, id string) (model.Prescription, error)
+	CreatePrescription(ctx context.Context, p model.Prescription) (model.Prescription, error)
+	UpdatePrescription(ctx context.Context, p model.Prescription) error
+	DeletePrescription(ctx context.Context, id string) error
 
 	// Documentos
 	ListDocuments(ctx context.Context, personID string) ([]model.Document, error)

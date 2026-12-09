@@ -48,6 +48,9 @@ class Api(context: Context) {
         get() = prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
         set(value) = prefs.edit { putString("server", value.trim().trimEnd('/')) }
 
+    // Para mandar JSON con todos los campos, aunque tengan el valor por defecto.
+    private val out = Json { encodeDefaults = true }
+
     private val cookies = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             prefs.edit {
@@ -137,6 +140,64 @@ class Api(context: Context) {
     suspend fun documents(pid: String): List<Doc> = get("/api/persons/$pid/documents")
 
     suspend fun metrics(pid: String, from: String, to: String): MetricsResponse = get("/api/persons/$pid/metrics?from=$from&to=$to")
+
+    suspend fun prescriptions(pid: String): List<Prescription> = get("/api/persons/$pid/prescriptions")
+
+    /** Recetas de todas las personas: con esto se programan las alarmas del teléfono. */
+    suspend fun allPrescriptions(): List<Prescription> = get("/api/prescriptions")
+
+    suspend fun savePrescription(pid: String, id: String, input: PrescriptionInput): Prescription {
+        val rb = out.encodeToString(PrescriptionInput.serializer(), input).toRequestBody(JSON)
+        val req = if (id.isEmpty()) {
+            Request.Builder().url(url("/api/persons/$pid/prescriptions")).post(rb)
+        } else {
+            Request.Builder().url(url("/api/persons/$pid/prescriptions/$id")).put(rb)
+        }
+        return json.decodeFromString(Prescription.serializer(), send(req.build()))
+    }
+
+    suspend fun deletePrescription(pid: String, id: String) {
+        send(Request.Builder().url(url("/api/persons/$pid/prescriptions/$id")).delete().build())
+    }
+
+    /** Carga un control: valores de métricas de un día (peso, presión, glucemia…). */
+    suspend fun addMetrics(pid: String, date: String, values: Map<String, Double>) {
+        val body = buildJsonObject {
+            put("date", JsonPrimitive(date))
+            put("values", buildJsonObject { values.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/persons/$pid/metrics")).post(body).build())
+    }
+
+    // ---- administración (solo admin)
+
+    suspend fun users(): List<User> = get("/api/users")
+
+    suspend fun adminOverview(): AdminOverview = get("/api/admin/overview")
+
+    suspend fun createUser(username: String, displayName: String, password: String, role: String) {
+        val body = buildJsonObject {
+            put("username", JsonPrimitive(username))
+            put("display_name", JsonPrimitive(displayName))
+            put("password", JsonPrimitive(password))
+            put("role", JsonPrimitive(role))
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/users")).post(body).build())
+    }
+
+    /** Cambia rol, habilitado o contraseña (la nueva queda como temporal). */
+    suspend fun updateUser(id: String, role: String? = null, disabled: Boolean? = null, password: String? = null) {
+        val body = buildJsonObject {
+            role?.let { put("role", JsonPrimitive(it)) }
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
+            password?.let { put("password", JsonPrimitive(it)) }
+        }.toString().toRequestBody(JSON)
+        send(Request.Builder().url(url("/api/users/$id")).patch(body).build())
+    }
+
+    suspend fun deleteUser(id: String) {
+        send(Request.Builder().url(url("/api/users/$id")).delete().build())
+    }
 
     /** Descarga un documento al caché privado de la app (se comparte con el visor por FileProvider). */
     suspend fun download(doc: Doc): File = withContext(Dispatchers.IO) {

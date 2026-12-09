@@ -10,6 +10,8 @@ data class User(
     @SerialName("display_name") val displayName: String = "",
     val role: String = "member",
     @SerialName("must_change_password") val mustChangePassword: Boolean = false,
+    val disabled: Boolean = false,
+    @SerialName("last_login") val lastLogin: String = "",
 )
 
 @Serializable
@@ -52,6 +54,56 @@ data class HealthRecord(
     @SerialName("document_ids") val documentIds: List<String>? = null,
 )
 
+/** Receta cargada a mano. status, remind_on y remind_due los calcula el servidor. */
+@Serializable
+data class Prescription(
+    val id: String = "",
+    @SerialName("person_id") val personId: String = "",
+    @SerialName("person_name") val personName: String = "",
+    val medication: String = "",
+    val drug: String = "",
+    val presentation: String = "",
+    val dose: String = "",
+    val instructions: String = "",
+    val quantity: String = "",
+    val professional: String = "",
+    @SerialName("valid_from") val validFrom: String = "",
+    @SerialName("valid_to") val validTo: String = "",
+    val chronic: Boolean = false,
+    val alarms: List<String> = emptyList(),
+    val weekdays: List<Int> = emptyList(),
+    @SerialName("remind_days") val remindDays: Int = 0,
+    @SerialName("remind_ref") val remindRef: String = "hasta",
+    val notes: String = "",
+    @SerialName("document_ids") val documentIds: List<String> = emptyList(),
+    val status: String = "",
+    @SerialName("remind_on") val remindOn: String = "",
+    @SerialName("remind_due") val remindDue: Boolean = false,
+) {
+    val name: String get() = medication.ifBlank { drug }
+}
+
+/** Lo que se manda al crear o modificar una receta. */
+@Serializable
+data class PrescriptionInput(
+    val medication: String,
+    val drug: String,
+    val presentation: String,
+    val dose: String,
+    val instructions: String,
+    val quantity: String,
+    val professional: String,
+    @SerialName("valid_from") val validFrom: String,
+    @SerialName("valid_to") val validTo: String,
+    val chronic: Boolean,
+    val alarms: List<String>,
+    val weekdays: List<Int>,
+    @SerialName("remind_days") val remindDays: Int,
+    @SerialName("remind_ref") val remindRef: String,
+    val notes: String,
+    @SerialName("document_ids") val documentIds: List<String>,
+)
+
 @Serializable
 data class Doc(
     val id: String = "",
@@ -72,6 +124,8 @@ data class MetricType(
     val unit: String = "",
     val group: String = "",
     val agg: String = "avg",
+    val min: Double = 0.0,
+    val max: Double = 0.0,
 )
 
 @Serializable
@@ -111,6 +165,7 @@ data class Overview(
     @SerialName("recent_records") val recentRecords: List<HealthRecord>? = null,
     @SerialName("metric_stats") val metricStats: List<Stat>? = null,
     @SerialName("series_90d") val series90d: List<MetricDay>? = null,
+    val prescriptions: List<Prescription>? = null,
 )
 
 @Serializable
@@ -130,4 +185,36 @@ val RECORD_LABELS = mapOf(
 val CATEGORY_LABELS = mapOf(
     "estudio" to "Estudio", "laboratorio" to "Laboratorio", "imagen" to "Imagen", "receta" to "Receta",
     "informe" to "Informe", "certificado" to "Certificado", "vacunas" to "Vacunas", "otro" to "Otro",
+)
+
+@Serializable
+data class AuditEntry(
+    val id: String = "",
+    val time: String = "",
+    val username: String = "",
+    val action: String = "",
+    val target: String = "",
+    val ip: String = "",
+)
+
+@Serializable
+data class AppStats(
+    val uptime: String = "",
+    val requests: Long = 0,
+    val errors: Long = 0,
+    @SerialName("p50_ms") val p50Ms: Double = 0.0,
+    @SerialName("p95_ms") val p95Ms: Double = 0.0,
+    val events: Map<String, Long> = emptyMap(),
+)
+
+@Serializable
+data class AdminOverview(
+    val version: String = "",
+    val users: Int = 0,
+    @SerialName("active_users_30d") val activeUsers30d: Int = 0,
+    val documents: Int = 0,
+    @SerialName("document_bytes") val documentBytes: Long = 0,
+    @SerialName("storage_limit_bytes") val storageLimitBytes: Long = 0,
+    val audit: List<AuditEntry>? = null,
+    val app: AppStats = AppStats(),
 )

@@ -26,20 +26,21 @@ type Memory struct {
 }
 
 type memData struct {
-	Users     map[string]model.User      `json:"users"`
-	Sessions  map[string]model.Session   `json:"sessions"`
-	Persons   map[string]model.Person    `json:"persons"`
-	Records   map[string]model.Record    `json:"records"`
-	Documents map[string]model.Document  `json:"documents"`
-	Metrics   map[string]model.MetricDay `json:"metrics"`
-	Audit     []model.AuditEntry         `json:"audit"`
+	Users     map[string]model.User         `json:"users"`
+	Sessions  map[string]model.Session      `json:"sessions"`
+	Persons   map[string]model.Person       `json:"persons"`
+	Records   map[string]model.Record       `json:"records"`
+	Rx        map[string]model.Prescription `json:"prescriptions"`
+	Documents map[string]model.Document     `json:"documents"`
+	Metrics   map[string]model.MetricDay    `json:"metrics"`
+	Audit     []model.AuditEntry            `json:"audit"`
 }
 
 // NewMemory crea el store. Con path, carga el archivo si existe.
 func NewMemory(path string) (*Memory, error) {
 	m := &Memory{path: path, d: memData{
 		Users: map[string]model.User{}, Sessions: map[string]model.Session{}, Persons: map[string]model.Person{},
-		Records: map[string]model.Record{}, Documents: map[string]model.Document{}, Metrics: map[string]model.MetricDay{},
+		Records: map[string]model.Record{}, Rx: map[string]model.Prescription{}, Documents: map[string]model.Document{}, Metrics: map[string]model.MetricDay{},
 	}}
 	if path == "" {
 		return m, nil
@@ -53,6 +54,9 @@ func NewMemory(path string) (*Memory, error) {
 	}
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&m.d); err != nil {
 		return nil, err
+	}
+	if m.d.Rx == nil { // archivo de una versión sin recetas
+		m.d.Rx = map[string]model.Prescription{}
 	}
 	return m, nil
 }
@@ -254,6 +258,11 @@ func (m *Memory) DeletePerson(_ context.Context, id string) error {
 			delete(m.d.Documents, k)
 		}
 	}
+	for k, x := range m.d.Rx {
+		if x.PersonID == id {
+			delete(m.d.Rx, k)
+		}
+	}
 	for k, d := range m.d.Metrics {
 		if d.PersonID == id {
 			delete(m.d.Metrics, k)
@@ -310,6 +319,59 @@ func (m *Memory) DeleteRecord(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.d.Records, id)
+	return m.save()
+}
+
+// ---- recetas
+
+func (m *Memory) ListPrescriptions(_ context.Context, personID string) ([]model.Prescription, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []model.Prescription
+	for _, x := range m.d.Rx {
+		if x.PersonID == personID {
+			x.Alarms, x.Weekdays, x.DocumentIDs = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs)
+			out = append(out, x)
+		}
+	}
+	SortPrescriptions(out)
+	return out, nil
+}
+
+func (m *Memory) GetPrescription(_ context.Context, id string) (model.Prescription, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	x, ok := m.d.Rx[id]
+	if !ok {
+		return x, ErrNotFound
+	}
+	x.Alarms, x.Weekdays, x.DocumentIDs = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs)
+	return x, nil
+}
+
+func (m *Memory) CreatePrescription(_ context.Context, x model.Prescription) (model.Prescription, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x.ID, x.CreatedAt, x.UpdatedAt = NewID(), now(), now()
+	m.d.Rx[x.ID] = x
+	return x, m.save()
+}
+
+func (m *Memory) UpdatePrescription(_ context.Context, x model.Prescription) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.d.Rx[x.ID]; !ok {
+		return ErrNotFound
+	}
+	x.UpdatedAt = now()
+	m.d.Rx[x.ID] = x
+	return m.save()
+}
+
+func (m *Memory) DeletePrescription(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.d.Rx, id)
 	return m.save()
 }
 
@@ -476,6 +538,16 @@ func SortRecords(rs []model.Record) {
 			return rs[i].Date > rs[j].Date
 		}
 		return rs[i].CreatedAt.After(rs[j].CreatedAt)
+	})
+}
+
+// SortPrescriptions ordena por fin de vigencia, la más reciente primero.
+func SortPrescriptions(xs []model.Prescription) {
+	sort.Slice(xs, func(i, j int) bool {
+		if xs[i].ValidTo != xs[j].ValidTo {
+			return xs[i].ValidTo > xs[j].ValidTo
+		}
+		return xs[i].CreatedAt.After(xs[j].CreatedAt)
 	})
 }
 
