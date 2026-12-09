@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Fotos de recetas y estudios con la app de cámara del teléfono (no necesita el permiso CAMERA). -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Alarmas de toma y avisos para pedir otra receta: notificaciones locales programadas. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

@@ -191,6 +191,11 @@ button.chip { cursor: pointer; font: inherit; font-size: 12px; }
 
 /* acciones rápidas del resumen */
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.kind { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 8px; font-weight: 600; border-radius: var(--radius); }
+.kind .ic { font-size: 28px; line-height: 1; }
+fieldset.kind-fields { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px 12px; margin: 0; }
+fieldset.kind-fields legend { font-weight: 600; padding: 0 4px; display: flex; align-items: center; gap: 4px; }
 fieldset.bp { border: 0; padding: 0; margin: 0; display: flex; align-items: center; gap: 8px; max-width: 320px; }
 fieldset.bp legend { font-size: 13px; color: var(--text-secondary); padding: 0; margin-bottom: 4px; }
 fieldset.bp input { width: 120px; }
@@ -205,3 +210,59 @@ fieldset.box legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
 .date-input { position: relative; display: flex; align-items: center; gap: 2px; }
 .date-input > input:first-child { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
 .date-input .date-native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; padding: 0; border: 0; }
+
+/* ---------- Estilo Material 3 (como las apps de salud de Android): superficies tonales, formas
+   redondeadas, botones píldora y accesos rápidos circulares. Se aplica encima de lo anterior. ---------- */
+:root {
+  --bg: #f6faf9;
+  --surface-1: #ffffff;
+  --surface-2: #e7f2f0;
+  --tonal: #cdeae5;
+  --tonal-ink: #00201c;
+  --line: #e1e9e7;
+  --radius: 24px;
+  --shadow: 0 1px 2px rgba(0, 32, 28, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1514; --surface-1: #1a2120; --surface-2: #232b2a; --tonal: #1f4d47; --tonal-ink: #cdeae5; --line: #2a3331; }
+}
+body { font-family: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 28px; font-weight: 500; }
+h2 { font-size: 20px; font-weight: 500; }
+.card, .tile { border-color: transparent; border-radius: var(--radius); }
+.card { padding: 20px 22px; }
+.tile { padding: 18px 20px; }
+.tile .v { font-size: 30px; font-weight: 500; }
+button, .btn { border-radius: 999px; padding: 9px 18px; transition: background 0.15s, transform 0.1s; }
+button:active, .btn:active { transform: scale(0.97); }
+button.primary, .btn.primary { font-weight: 500; }
+button.ghost { padding: 6px 10px; }
+input, select, textarea { border-radius: 12px; padding: 10px 12px; }
+.notice { border-radius: 16px; }
+.modal { border-radius: 28px; padding: 26px; }
+.nav-item { border-radius: 999px; padding: 10px 14px; }
+.nav-item.active { background: var(--tonal); color: var(--tonal-ink); }
+.tabs { border-bottom: none; gap: 8px; }
+.tabs button { border: none; border-radius: 999px; padding: 8px 16px; background: var(--surface-1); }
+.tabs button.active { background: var(--tonal); color: var(--tonal-ink); border: none; }
+.seg { border: none; background: var(--surface-1); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border-radius: 999px; }
+.seg button.active { background: var(--tonal); color: var(--tonal-ink); }
+.chip { border: none; background: var(--surface-2); padding: 4px 12px; }
+.quick button { background: var(--surface-1); border-color: transparent; box-shadow: var(--shadow); }
+
+/* Accesos rápidos circulares */
+.quick-add { display: flex; gap: 18px; overflow-x: auto; padding: 4px 2px; }
+.quick-add button { flex-direction: column; gap: 6px; border: none; background: none; padding: 0; font-size: 13px; color: var(--text-secondary); min-width: 68px; }
+.quick-add button:hover { background: none; }
+.quick-add .ic { width: 60px; height: 60px; border-radius: 50%; background: var(--tonal); display: grid; place-items: center; font-size: 26px; transition: transform 0.15s; }
+.quick-add button:hover .ic { transform: scale(1.08); }
+.kind { border: none; background: var(--surface-2); }
+.kind:hover { background: var(--tonal); }
+.kind .ic { width: 52px; height: 52px; border-radius: 50%; background: var(--surface-1); display: grid; place-items: center; }
+fieldset.kind-fields { border: none; background: var(--surface-2); border-radius: 20px; padding: 12px 16px 16px; }
+fieldset.kind-fields legend { float: left; width: 100%; margin-bottom: 8px; }
+fieldset.kind-fields legend + * { clear: both; }
+.modal, .card, .tile { animation: rise 0.18s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .modal, .card, .tile { animation: none; } button, .quick-add .ic { transition: none; } }

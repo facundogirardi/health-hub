@@ -3,8 +3,8 @@ import { api, ApiError, daysAgo, fmtDate, fmtNum, today } from "../api";
 import { useApp } from "../App";
 import { Chart, type Series } from "../components/Chart";
 import { Modal } from "../components/Modal";
+import { CheckupModal } from "../components/Checkup";
 import type { ImportResult, MetricDay, MetricType, Person, Stat } from "../types";
-import { DateInput } from "../components/DateInput";
 
 const RANGES: [string, string][] = [["30", "30 días"], ["90", "90 días"], ["365", "1 año"], ["all", "Todo"]];
 
@@ -59,7 +59,7 @@ export function Metrics({ person }: { person: Person }) {
         </div>
         <div className="row">
           <button onClick={() => setTable((t) => !t)}>{table ? "📈 Ver gráficos" : "▦ Ver tabla"}</button>
-          <button onClick={() => setAdding(true)}>＋ Cargar a mano</button>
+          <button onClick={() => setAdding(true)}>＋ Cargar valor</button>
           <button className="primary" onClick={() => setImporting(true)}>⬆ Importar Google Fit</button>
           <a className="btn" href={`/api/persons/${person.id}/metrics/export?format=csv&from=${from}&to=${today()}`}>⬇ CSV</a>
           <a className="btn" href={`/api/persons/${person.id}/metrics/export?format=json&from=${from}&to=${today()}`}>⬇ JSON</a>
@@ -106,7 +106,7 @@ export function Metrics({ person }: { person: Person }) {
         </>
       )}
       {importing && <ImportDialog personId={person.id} onClose={() => setImporting(false)} onDone={() => { setImporting(false); load(); }} />}
-      {adding && <ManualEntry personId={person.id} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
+      {adding && <CheckupModal personId={person.id} heightCm={person.height_cm} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </div>
   );
 }
@@ -204,46 +204,6 @@ function ImportDialog({ personId, onClose, onDone }: { personId: string; onClose
           <button onClick={onClose}>Cancelar</button>
         </div>
       </div>
-    </Modal>
-  );
-}
-
-function ManualEntry({ personId, onClose, onDone }: { personId: string; onClose: () => void; onDone: () => void }) {
-  const { meta, toast } = useApp();
-  const [date, setDate] = useState(today());
-  const [vals, setVals] = useState<Record<string, string>>({});
-  const [error, setError] = useState("");
-  const featured = ["bp_sys", "bp_dia", "weight_kg", "glucose_mg_dl", "hr_avg", "spo2", "temperature_c", "sleep_hours", "steps"];
-  const rank = (k: string) => (featured.includes(k) ? featured.indexOf(k) : 99);
-  const types = [...meta.metric_types].sort((a, b) => rank(a.key) - rank(b.key));
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const values = Object.fromEntries(Object.entries(vals).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v.replace(",", "."))]));
-    if (!Object.keys(values).length) return setError("Cargá al menos un valor");
-    try {
-      await api.post(`/api/persons/${personId}/metrics`, { date, values });
-      toast("Valores guardados");
-      onDone();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Error");
-    }
-  };
-
-  return (
-    <Modal title="Cargar valores a mano" onClose={onClose}>
-      <form onSubmit={save} className="stack">
-        <label style={{ maxWidth: 220 }}>Fecha<DateInput value={date} max={today()} onChange={setDate} required /></label>
-        <div className="form">
-          {types.map((t) => (
-            <label key={t.key}>{t.label} ({t.unit})
-              <input inputMode="decimal" value={vals[t.key] ?? ""} onChange={(e) => setVals({ ...vals, [t.key]: e.target.value })} placeholder={`${t.min}–${t.max}`} />
-            </label>
-          ))}
-        </div>
-        {error && <div className="error" role="alert">{error}</div>}
-        <div className="row"><button className="primary">Guardar</button><button type="button" onClick={onClose}>Cancelar</button></div>
-      </form>
     </Modal>
   );
 }

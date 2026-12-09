@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ar.facundogirardi.healthhub.data.Api
 import ar.facundogirardi.healthhub.data.ApiException
+import ar.facundogirardi.healthhub.data.Meta
 import ar.facundogirardi.healthhub.data.Prescription
 import ar.facundogirardi.healthhub.data.PrescriptionInput
 import ar.facundogirardi.healthhub.reminders.Reminders
@@ -121,7 +122,7 @@ private fun renewed(x: Prescription): Prescription {
 }
 
 @Composable
-fun PrescriptionsTab(api: Api, pid: String, snack: SnackbarHostState) {
+fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState) {
     val data = rememberLoad(pid) { api.prescriptions(pid) }
     var editing by remember { mutableStateOf<Prescription?>(null) }
     var deleting by remember { mutableStateOf<Prescription?>(null) }
@@ -129,6 +130,8 @@ fun PrescriptionsTab(api: Api, pid: String, snack: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val onAuthLost = LocalOnAuthLost.current
+    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberCamera(prefix = "receta") { photo = it }
 
     Box(Modifier.fillMaxSize()) {
         LoadView(data) { list ->
@@ -149,10 +152,13 @@ fun PrescriptionsTab(api: Api, pid: String, snack: SnackbarHostState) {
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { editing = blankRx() },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-        ) { Text("＋ Nueva receta") }
+        Row(Modifier.align(Alignment.BottomEnd).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExtendedFloatingActionButton(onClick = camera, containerColor = MaterialTheme.colorScheme.secondaryContainer) { Text("📷 Foto") }
+            ExtendedFloatingActionButton(onClick = { editing = blankRx() }) { Text("＋ Nueva receta") }
+        }
+    }
+    photo?.let { uri ->
+        UploadDialog(api, pid, uri, meta, onDismiss = { photo = null }, onDone = { photo = null }, snack = snack, initialCategory = "receta", retake = camera)
     }
 
     editing?.let { x ->

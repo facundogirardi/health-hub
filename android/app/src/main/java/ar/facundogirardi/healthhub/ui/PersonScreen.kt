@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,7 +90,7 @@ fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> 
             when (tab) {
                 0 -> SummaryTab(api, pid, meta, snack)
                 1 -> RecordsTab(api, pid, snack)
-                2 -> PrescriptionsTab(api, pid, snack)
+                2 -> PrescriptionsTab(api, pid, meta, snack)
                 3 -> DocumentsTab(api, pid, meta, snack)
                 else -> MetricsTab(api, pid, meta)
             }
@@ -123,16 +124,17 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var checkup by remember { mutableStateOf(false) }
+    var checkupKind by remember { mutableStateOf<String?>(null) }
     LoadView(ov) { o ->
-        if (checkup) CheckupDialog(api, pid, o.person.heightCm, meta, onDismiss = { checkup = false }, onDone = {
+        if (checkup) CheckupDialog(api, pid, o.person.heightCm, meta, initial = checkupKind, onDismiss = { checkup = false }, onDone = {
             checkup = false
             ov.reload()
-            scope.launch { snack.showSnackbar("Control guardado") }
+            scope.launch { snack.showSnackbar("Valores guardados") }
         })
         PullToRefreshBox(isRefreshing = ov.refreshing, onRefresh = ov.reload) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
                 item {
-                    Button(onClick = { checkup = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("＋ Cargar control (presión, peso, glucemia…)") }
+                    Section("¿Qué querés cargar?") { QuickAdd { checkupKind = it; checkup = true } }
                 }
                 item { Basics(o) }
                 val p = o.person
@@ -288,6 +290,8 @@ private fun DocumentsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostS
     var filter by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf<Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked = it }
+    var photo by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberCamera { photo = it }
     Box(Modifier.fillMaxSize()) {
         LoadView(docs) { list ->
             val cats = list.map { it.category }.distinct()
@@ -305,13 +309,19 @@ private fun DocumentsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostS
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { pick.launch("*/*") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-        ) { Text("＋ Subir documento") }
+        Row(Modifier.align(Alignment.BottomEnd).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExtendedFloatingActionButton(
+                onClick = { pick.launch("*/*") },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ) { Text("📎 Archivo") }
+            ExtendedFloatingActionButton(onClick = camera) { Text("📷 Sacar foto") }
+        }
     }
     picked?.let { uri ->
         UploadDialog(api, pid, uri, meta, onDismiss = { picked = null }, onDone = { picked = null; docs.reload() }, snack = snack)
+    }
+    photo?.let { uri ->
+        UploadDialog(api, pid, uri, meta, onDismiss = { photo = null }, onDone = { photo = null; docs.reload() }, snack = snack, retake = camera)
     }
 }
 
@@ -359,11 +369,14 @@ private fun DocRow(api: Api, d: Doc, snack: SnackbarHostState, compact: Boolean 
 }
 
 @Composable
-private fun UploadDialog(api: Api, pid: String, uri: Uri, meta: Meta, onDismiss: () -> Unit, onDone: () -> Unit, snack: SnackbarHostState) {
+fun UploadDialog(
+    api: Api, pid: String, uri: Uri, meta: Meta, onDismiss: () -> Unit, onDone: () -> Unit, snack: SnackbarHostState,
+    initialCategory: String? = null, retake: (() -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cats = meta.documentCategories.ifEmpty { CATEGORY_LABELS.keys.toList() }
-    var category by remember { mutableStateOf(cats.first()) }
+    var category by remember { mutableStateOf(initialCategory?.takeIf { it in cats } ?: if (retake != null && "estudio" in cats) "estudio" else cats.first()) }
     var date by remember { mutableStateOf(today()) }
     var description by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -373,10 +386,14 @@ private fun UploadDialog(api: Api, pid: String, uri: Uri, meta: Meta, onDismiss:
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Subir documento") },
+        title = { Text(if (retake != null) "Subir foto" else "Subir documento") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(filename, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (retake != null) {
+                    val thumb = remember(uri) { photoPreview(ctx, uri) }
+                    if (thumb != null) Image(thumb, contentDescription = "Foto", modifier = Modifier.fillMaxWidth().height(180.dp), contentScale = ContentScale.Fit)
+                    TextButton(enabled = !busy, onClick = { onDismiss(); retake() }) { Text("📷 Sacar otra") }
+                } else Text(filename, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Categoría", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     cats.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(CATEGORY_LABELS[c] ?: c) }) }
@@ -395,9 +412,10 @@ private fun UploadDialog(api: Api, pid: String, uri: Uri, meta: Meta, onDismiss:
                 error = null
                 scope.launch {
                     try {
-                        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw ApiException(0, "No se pudo leer el archivo")
+                        val raw = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw ApiException(0, "No se pudo leer el archivo")
+                        val bytes = if (retake != null) shrinkPhoto(ctx, uri, raw) else raw
                         if (bytes.size > meta.maxUploadMb * 1024 * 1024) throw ApiException(413, "El archivo supera ${meta.maxUploadMb} MB")
-                        val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
+                        val mime = if (retake != null) "image/jpeg" else ctx.contentResolver.getType(uri) ?: "application/octet-stream"
                         api.upload(pid, filename, mime, bytes, category, date, description)
                         snack.showSnackbar("Documento subido")
                         onDone()

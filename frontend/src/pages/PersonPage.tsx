@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckupModal } from "../components/Checkup";
+import { CheckupModal, QuickAdd } from "../components/Checkup";
 import { Evolution } from "./Evolution";
 import { api, fmtBytes, fmtDate, fmtNum, RECORD_LABELS } from "../api";
 import { personColor, useApp } from "../App";
@@ -61,7 +61,7 @@ export function PersonPage({ id, tab, action }: { id: string; tab: string; actio
 
 function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
   const { meta, go } = useApp();
-  const [checkup, setCheckup] = useState(false);
+  const [checkup, setCheckup] = useState<{ kind?: string } | null>(null);
   const p = ov.person;
   const stat = (k: string) => ov.metric_stats.find((s) => s.metric === k);
   const steps = stat("steps"), weight = stat("weight_kg"), hr = stat("hr_avg"), sys = stat("bp_sys"), dia = stat("bp_dia");
@@ -69,14 +69,17 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
 
   return (
     <div className="stack">
+      <div className="card">
+        <h2>¿Qué querés cargar?</h2>
+        <QuickAdd onPick={(kind) => setCheckup({ kind })} />
+      </div>
       <div className="quick">
-        <button className="primary" onClick={() => setCheckup(true)}>➕ Cargar control</button>
         <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
         <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
         <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>💊 Cargar receta</button>
         <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
       </div>
-      {checkup && <CheckupModal personId={p.id} heightCm={p.height_cm} onClose={() => setCheckup(false)} onDone={() => { setCheckup(false); onChange(); }} />}
+      {checkup && <CheckupModal personId={p.id} heightCm={p.height_cm} initial={checkup.kind} onClose={() => setCheckup(null)} onDone={() => { setCheckup(null); onChange(); }} />}
       {(p.allergies?.length ?? 0) > 0 && (
         <div className="notice" style={{ borderColor: "var(--danger)" }} role="note">
           <b style={{ color: "var(--danger)" }}>⚠ Alergias:</b> {p.allergies!.join(", ")}
