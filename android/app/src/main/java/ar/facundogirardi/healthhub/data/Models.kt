@@ -113,6 +113,7 @@ data class PrescriptionInput(
     @SerialName("pills_stock") val pillsStock: Double? = null,
     @SerialName("pills_per_day") val pillsPerDay: Double? = null,
     @SerialName("stock_alert_days") val stockAlertDays: Int? = null,
+    @SerialName("stock_counted") val stockCounted: Boolean = false,
 )
 
 @Serializable

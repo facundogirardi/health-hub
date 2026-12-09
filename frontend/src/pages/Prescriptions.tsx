@@ -16,7 +16,7 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
-const daysUntil = (iso: string) => Math.round((new Date(iso + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000);
+export const daysUntil = (iso: string) => Math.round((new Date(iso + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000);
 
 // En Argentina una receta común vale 30 días desde la fecha de emisión.
 const blank = (): Draft => ({
@@ -28,7 +28,7 @@ const blank = (): Draft => ({
 
 // Lo que acepta la API al crear o modificar (rechaza campos desconocidos como status o person_id).
 const INPUT_KEYS = ["medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
-const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+export const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
 
 const pills = (n: number) => `${fmtNum(n, 1)} pastilla${n === 1 ? "" : "s"}`;
 
@@ -92,7 +92,7 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     if (v === null) return;
     const n = Number(v.replace(",", "."));
     if (!Number.isFinite(n) || n < 0) return toast("Cantidad inválida");
-    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, pills_per_day: x.pills_per_day || Math.max(1, x.alarms.length), stock_alert_days: x.stock_alert_days || 5 });
+    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, stock_counted: true, pills_per_day: x.pills_per_day || Math.max(1, x.alarms.length), stock_alert_days: x.stock_alert_days || 5 });
     toast("Stock actualizado");
     load();
     onChange();
@@ -204,7 +204,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
       const perDay = Number(f.pills_per_day) || (counted && stockN > 0 ? Math.max(1, f.alarms.filter(Boolean).length) : 0);
       const payload = {
         ...toInput(body as Partial<Prescription>), alarms: f.alarms.filter(Boolean), remind_days: Number(f.remind_days) || 0,
-        pills_stock: counted || !id ? stockN : f.pills_stock, pills_per_day: perDay, stock_alert_days: Number(f.stock_alert_days) || 0,
+        pills_stock: counted || !id ? stockN : f.pills_stock, stock_counted: counted, pills_per_day: perDay, stock_alert_days: Number(f.stock_alert_days) || 0,
       };
       const x = id
         ? await api.put<Prescription>(`/api/persons/${personId}/prescriptions/${id}`, payload)

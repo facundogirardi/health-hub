@@ -128,9 +128,16 @@ func TestStockPastillas(t *testing.T) {
 	if re["stock_date"] != "2026-12-13" || re["stock_due"] != false || re["runs_out_on"] != "2026-12-31" {
 		t.Errorf("reposición: %v", re)
 	}
+	// "Las conté": misma cantidad que la guardada, pero reinicia desde hoy.
+	day = day.AddDate(0, 0, 2)
+	admin = login(t, ts.URL, "admin", "Raiz-segura-123")
+	same := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Losartán 50", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "pills_stock": 34, "stock_counted": true}, 200)
+	if same["stock_date"] != "2026-12-15" || same["pills_left"] != 34.0 {
+		t.Errorf("recuento con la misma cantidad: %v", same)
+	}
 	// Solo lunes a viernes: el fin de semana no descuenta.
 	wk := admin.do("POST", base, map[string]any{"drug": "Vitamina", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "weekdays": []int{1, 2, 3, 4, 5}, "pills_stock": 3, "pills_per_day": 1}, 201)
-	if wk["runs_out_on"] != "2026-12-17" { // lun 14, mar 15, mié 16 → el jueves 17 falta
+	if wk["runs_out_on"] != "2026-12-21" { // desde el mar 15: mié 16, jue 17, vie 18; sáb y dom no cuentan → el lun 21 falta
 		t.Errorf("días de semana: %v", wk)
 	}
 	admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "pills_stock": -1}, 400)

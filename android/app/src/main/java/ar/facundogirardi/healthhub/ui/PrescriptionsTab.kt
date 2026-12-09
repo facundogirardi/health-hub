@@ -70,7 +70,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private val WEEKDAYS = listOf(1 to "Lu", 2 to "Ma", 3 to "Mi", 4 to "Ju", 5 to "Vi", 6 to "Sá", 7 to "Do")
+internal val WEEKDAYS = listOf(1 to "Lu", 2 to "Ma", 3 to "Mi", 4 to "Ju", 5 to "Vi", 6 to "Sá", 7 to "Do")
 private val WARN = Color(0xFFB26A00)
 
 /** Trae las recetas de todas las personas y reprograma las alarmas del teléfono. */
@@ -112,11 +112,11 @@ fun stockText(x: Prescription): String {
     return if (x.stockDue) "Quedan $left: $whenTxt. Comprá más." else "Quedan $left, $whenTxt"
 }
 
-fun Prescription.toInput(pillsStock: Double? = this.pillsStock) = PrescriptionInput(
+fun Prescription.toInput(pillsStock: Double? = this.pillsStock, counted: Boolean = false) = PrescriptionInput(
     medication = medication, drug = drug, presentation = presentation, dose = dose, instructions = instructions, quantity = quantity,
     professional = professional, validFrom = validFrom, validTo = validTo, chronic = chronic, alarms = alarms, weekdays = weekdays,
     remindDays = remindDays, remindRef = remindRef, notes = notes, documentIds = documentIds,
-    pillsStock = pillsStock, pillsPerDay = pillsPerDay, stockAlertDays = stockAlertDays,
+    pillsStock = pillsStock, pillsPerDay = pillsPerDay, stockAlertDays = stockAlertDays, stockCounted = counted,
 )
 
 private fun num(s: String): Double? = s.trim().replace(",", ".").toDoubleOrNull()
@@ -211,7 +211,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                     restocking = null
                     scope.launch {
                         try {
-                            api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = x.stockAlertDays.takeIf { it > 0 } ?: 5).toInput(pillsStock = n))
+                            api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = x.stockAlertDays.takeIf { it > 0 } ?: 5).toInput(pillsStock = n, counted = true))
                             data.reload()
                             syncReminders(api, ctx)
                             snack.showSnackbar("Stock actualizado")
@@ -448,7 +448,7 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                                 instructions = instructions.trim(), quantity = quantity.trim(), professional = professional.trim(),
                                 validFrom = from, validTo = to, chronic = chronic, alarms = alarms, weekdays = weekdays,
                                 remindDays = days, remindRef = remindRef, notes = notes.trim(), documentIds = x.documentIds,
-                                pillsStock = if (counted || x.id.isEmpty()) stockN else x.pillsStock, pillsPerDay = pd, stockAlertDays = sDays,
+                                pillsStock = if (counted || x.id.isEmpty()) stockN else x.pillsStock, pillsPerDay = pd, stockAlertDays = sDays, stockCounted = counted,
                             ),
                         )
                         onSaved()

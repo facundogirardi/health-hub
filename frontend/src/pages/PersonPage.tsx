@@ -7,12 +7,13 @@ import type { Overview } from "../types";
 import { Records } from "./Records";
 import { Prescriptions, remindText, rxName, stockText } from "./Prescriptions";
 import { Documents } from "./Documents";
+import { Pills } from "./Pills";
 import { Metrics } from "./Metrics";
 import { Sharing } from "./Sharing";
 import { PersonForm } from "./PersonForm";
 
 const TABS: [string, string][] = [
-  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["recetas", "Recetas"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
+  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["recetas", "Recetas"], ["pastillas", "Pastillas"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
 ];
 
 export function PersonPage({ id, tab, action }: { id: string; tab: string; action?: string }) {
@@ -51,6 +52,7 @@ export function PersonPage({ id, tab, action }: { id: string; tab: string; actio
       {tab === "evolucion" && <Evolution person={p} />}
       {tab === "historia" && <Records personId={id} onChange={load} startNew={action === "nuevo"} />}
       {tab === "recetas" && <Prescriptions personId={id} onChange={load} startNew={action === "nueva"} />}
+      {tab === "pastillas" && <Pills personId={id} onChange={load} onOpenRecetas={() => go(`/p/${id}/recetas/nueva`)} />}
       {tab === "documentos" && <Documents personId={id} onChange={load} />}
       {tab === "metricas" && <Metrics person={p} />}
       {tab === "datos" && <PersonForm person={p} onSaved={() => { load(); go(`/p/${id}`); }} onCancel={() => go(`/p/${id}`)} />}
@@ -76,7 +78,8 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
       <div className="quick">
         <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
         <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
-        <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>💊 Cargar receta</button>
+        <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>📝 Cargar receta</button>
+        <button onClick={() => go(`/p/${p.id}/pastillas`)}>💊 Control de pastillas</button>
         <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
       </div>
       {checkup && <CheckupModal personId={p.id} heightCm={p.height_cm} initial={checkup.kind} onClose={() => setCheckup(null)} onDone={() => { setCheckup(null); onChange(); }} />}
@@ -92,7 +95,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
       ))}
       {ov.prescriptions.filter((x) => x.stock_due).map((x) => (
         <div key={"s" + x.id} className="notice" style={{ borderColor: "var(--danger)" }} role="alert">
-          <b style={{ color: "var(--danger)" }}>💊 {rxName(x)}:</b> {stockText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver recetas</a>
+          <b style={{ color: "var(--danger)" }}>💊 {rxName(x)}:</b> {stockText(x)} · <a href={`#/p/${p.id}/pastillas`}>Control de pastillas</a>
         </div>
       ))}
       <div className="tiles">
