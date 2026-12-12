@@ -167,6 +167,25 @@ type Pickup struct {
 	CreatedAt time.Time `json:"created_at" firestore:"created_at"`
 }
 
+// Intake es una toma registrada con el botón «Tomé»: descontó Pills del stock.
+type Intake struct {
+	ID    string    `json:"id" firestore:"id"`
+	Date  string    `json:"date" firestore:"date"` // AAAA-MM-DD (Argentina)
+	Time  string    `json:"time" firestore:"time"` // horario de la toma (HH:MM) o vacío si no tiene alarmas
+	Pills float64   `json:"pills" firestore:"pills"`
+	By    string    `json:"by" firestore:"by"`
+	At    time.Time `json:"at" firestore:"at"`
+}
+
+// Dose es una toma que corresponde hoy y si ya se registró.
+type Dose struct {
+	Time     string  `json:"time"`
+	Pills    float64 `json:"pills"`
+	Taken    bool    `json:"taken"`
+	IntakeID string  `json:"intake_id"`
+	By       string  `json:"by"`
+}
+
 // Prescription es una receta cargada a mano: qué medicamento, cómo tomarlo, la vigencia
 // y los avisos. Las alarmas de toma (Alarms) las programa cada teléfono con la app.
 // Con Kind = venta_libre es un medicamento sin receta: ValidFrom/ValidTo pueden quedar vacíos.
@@ -176,6 +195,7 @@ type Prescription struct {
 	Kind         string   `json:"kind" firestore:"kind"`                 // receta (o vacío, las viejas) o venta_libre
 	Suspended    bool     `json:"suspended" firestore:"suspended"`       // ya no se toma: sin alarmas ni avisos
 	Pickups      []Pickup `json:"pickups" firestore:"pickups"`           // historial de retiros / compras
+	Intakes      []Intake `json:"intakes" firestore:"intakes"`           // tomas registradas (últimos 30 días)
 	Medication   string   `json:"medication" firestore:"medication"`     // nombre comercial
 	Drug         string   `json:"drug" firestore:"drug"`                 // droga / principio activo
 	Presentation string   `json:"presentation" firestore:"presentation"` // ej.: comprimidos 10 mg x 30
@@ -214,4 +234,5 @@ type Prescription struct {
 	RunsOutOn    string  `json:"runs_out_on" firestore:"-"`    // primer día sin pastillas suficientes
 	StockAlertOn string  `json:"stock_alert_on" firestore:"-"` // fecha del aviso de stock
 	StockDue     bool    `json:"stock_due" firestore:"-"`      // ya pasó la fecha del aviso de stock
+	DosesToday   []Dose  `json:"doses_today" firestore:"-"`    // tomas de hoy (vacío si hoy no toca)
 }

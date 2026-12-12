@@ -172,6 +172,19 @@ class Api(context: Context) {
         return json.decodeFromString(Prescription.serializer(), send(req))
     }
 
+    /** «Tomé»: registra la toma de hoy en ese horario y descuenta sus pastillas del stock. */
+    suspend fun addIntake(pid: String, id: String, time: String): Prescription {
+        val body = buildJsonObject { put("time", JsonPrimitive(time)) }.toString().toRequestBody(JSON)
+        val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/intakes")).post(body).build()
+        return json.decodeFromString(Prescription.serializer(), send(req))
+    }
+
+    /** Deshace una toma: las pastillas vuelven al stock. */
+    suspend fun deleteIntake(pid: String, id: String, intakeId: String): Prescription {
+        val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/intakes/$intakeId")).delete().build()
+        return json.decodeFromString(Prescription.serializer(), send(req))
+    }
+
     /** Carga un control: valores de métricas de un día (peso, presión, glucemia…). */
     suspend fun addMetrics(pid: String, date: String, values: Map<String, Double>) {
         val body = buildJsonObject {

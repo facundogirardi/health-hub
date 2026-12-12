@@ -329,7 +329,7 @@ func (m *Memory) ListPrescriptions(_ context.Context, personID string) ([]model.
 	var out []model.Prescription
 	for _, x := range m.d.Rx {
 		if x.PersonID == personID {
-			x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups)
+			x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups, x.Intakes = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups), slices.Clone(x.Intakes)
 			out = append(out, x)
 		}
 	}
@@ -344,7 +344,7 @@ func (m *Memory) GetPrescription(_ context.Context, id string) (model.Prescripti
 	if !ok {
 		return x, ErrNotFound
 	}
-	x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups)
+	x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups, x.Intakes = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups), slices.Clone(x.Intakes)
 	return x, nil
 }
 

@@ -10,6 +10,7 @@ import { Documents } from "./Documents";
 import { Pills } from "./Pills";
 import { Metrics } from "./Metrics";
 import { Sharing } from "./Sharing";
+import { TodayDoses } from "../components/TodayDoses";
 import { PersonForm } from "./PersonForm";
 
 const TABS: [string, string][] = [
@@ -71,6 +72,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
 
   return (
     <div className="stack">
+      <TodayDoses personId={p.id} onChange={onChange} />
       <div className="card">
         <h2>¿Qué querés cargar?</h2>
         <QuickAdd onPick={(kind) => setCheckup({ kind })} />

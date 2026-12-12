@@ -6,7 +6,7 @@ import type { Doc, Pickup, Prescription } from "../types";
 import { DocViewer } from "./Documents";
 import { DateInput } from "../components/DateInput";
 
-type Computed = "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due" | "pickups" | "picked_up" | "last_pickup";
+type Computed = "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due" | "pickups" | "picked_up" | "last_pickup" | "doses_today";
 type Draft = Omit<Prescription, Computed> & { id?: string; pills_left?: number };
 export type Kind = Prescription["kind"];
 
@@ -485,7 +485,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
           </div>
           <div className="muted small">{otc
             ? "Ese día te llega el aviso para comprar más. Cuando compres, tocá «🛒 Compré» y se suman al stock."
-            : "Es un aviso aparte del de pedir receta. Con los días de toma elegidos arriba se descuentan solo esos días. Cuando retires, tocá «✔ Retirada» y se suman al stock."}</div>
+            : "Es un aviso aparte del de pedir receta. Cada toma se descuenta al tocar «Tomé» en Tomas de hoy. Cuando retires, tocá «✔ Retirada» y se suman al stock."}</div>
         </fieldset>
 
         <label>Notas<textarea rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></label>

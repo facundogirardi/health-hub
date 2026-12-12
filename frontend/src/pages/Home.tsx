@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { personColor, useApp } from "../App";
 import type { Prescription } from "../types";
+import { TodayDoses } from "../components/TodayDoses";
 import { isOTC, remindText, rxName, stockText } from "./Prescriptions";
 
 type Rx = Prescription & { person_name: string };
 
 export function Home() {
   const { user, persons } = useApp();
+  const admin = user.role === "admin";
   const [due, setDue] = useState<Rx[]>([]);
   useEffect(() => {
     api.get<Rx[]>("/api/prescriptions").then((xs) => setDue(xs.filter((x) => x.remind_due || x.stock_due))).catch(() => {});
@@ -16,8 +18,9 @@ export function Home() {
     <div className="stack">
       <div>
         <h1>Hola, {user.display_name}</h1>
-        <p className="muted">Elegí una persona para ver su historia clínica, estudios y métricas, o agregá a alguien de tu familia.</p>
+        <p className="muted">{admin ? "Elegí una persona para ver su historia clínica, estudios y métricas, o agregá a alguien de tu familia." : "Elegí una ficha para ver su historia clínica, estudios y métricas."}</p>
       </div>
+      <TodayDoses />
       {due.filter((x) => x.remind_due).map((x) => (
         <a key={x.id} href={`#/p/${x.person_id}/recetas`} className="notice" style={{ borderColor: "var(--warn)", color: "inherit", textDecoration: "none" }}>
           <b style={{ color: "var(--warn)" }}>🔔 {x.person_name} · {rxName(x)}:</b> {remindText(x)}
@@ -30,9 +33,18 @@ export function Home() {
       ))}
       {persons.length === 0 ? (
         <div className="card empty">
-          <h2>Todavía no cargaste a nadie</h2>
-          <p>Empezá por vos: datos básicos, alergias, medicación y contactos de emergencia. Después vas a poder subir estudios en PDF e importar tus métricas de Google Fit.</p>
-          <a className="btn primary" href="#/nueva-persona">＋ Agregar persona</a>
+          {admin ? (
+            <>
+              <h2>Todavía no cargaste a nadie</h2>
+              <p>Empezá por vos: datos básicos, alergias, medicación y contactos de emergencia. Después vas a poder subir estudios en PDF e importar tus métricas de Google Fit.</p>
+              <a className="btn primary" href="#/nueva-persona">＋ Agregar persona</a>
+            </>
+          ) : (
+            <>
+              <h2>Todavía no tenés una ficha</h2>
+              <p>Pedile al administrador que te comparta tu ficha. Cuando lo haga, vas a entrar directo a ella.</p>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid2">

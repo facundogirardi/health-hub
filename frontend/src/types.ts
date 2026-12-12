@@ -89,6 +89,16 @@ export interface Prescription {
   pickups: Pickup[];
   picked_up: boolean;
   last_pickup: string;
+  /** Tomas de hoy (vacío si hoy no toca): se marcan con «Tomé» y descuentan del stock. */
+  doses_today: Dose[];
+}
+
+export interface Dose {
+  time: string;
+  pills: number;
+  taken: boolean;
+  intake_id: string;
+  by: string;
 }
 
 /** Retiro de la farmacia (receta) o compra (venta libre). */

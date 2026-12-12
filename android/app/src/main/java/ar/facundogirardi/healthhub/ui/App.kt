@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +70,8 @@ sealed interface Screen {
     data object Home : Screen
     data object Settings : Screen
     data object Admin : Screen
-    data class PersonDetail(val id: String, val name: String) : Screen
+    /** root: es la pantalla principal (usuario con una sola ficha), sin volver al listado. */
+    data class PersonDetail(val id: String, val name: String, val root: Boolean = false) : Screen
 }
 
 @Composable
@@ -97,10 +100,13 @@ fun HealthHubApp(api: Api) {
                 Screen.Start -> StartScreen(api, onLoggedIn, onLogin = { reset(Screen.Login) }, onSettings = { go(Screen.Settings) })
                 Screen.Login -> LoginScreen(api, onLoggedIn, onSettings = { go(Screen.Settings) })
                 Screen.ChangePassword -> ChangePasswordScreen(api, user, forced = user?.mustChangePassword == true, onDone = { u -> user = u; reset(Screen.Home) })
-                Screen.Home -> HomeScreen(api, user, onOpen = { go(Screen.PersonDetail(it.id, it.name)) }, onSettings = { go(Screen.Settings) })
+                Screen.Home -> HomeScreen(
+                    api, user, onOpen = { go(Screen.PersonDetail(it.id, it.name)) }, onSettings = { go(Screen.Settings) },
+                    onSingle = { reset(Screen.PersonDetail(it.id, it.name, root = true)) },
+                )
                 Screen.Settings -> SettingsScreen(api, user, meta, onBack = { back() }, onLogout = { user = null; reset(Screen.Login) }, onChangePassword = { go(Screen.ChangePassword) }, onAdmin = { go(Screen.Admin) })
                 Screen.Admin -> AdminScreen(api, user, onBack = { back() })
-                is Screen.PersonDetail -> PersonScreen(api, s.id, s.name, meta, onBack = { back() })
+                is Screen.PersonDetail -> PersonScreen(api, s.id, s.name, meta, onBack = { back() }, onSettings = if (s.root) ({ go(Screen.Settings) }) else null)
             }
         }
     }
@@ -228,10 +234,21 @@ private fun ChangePasswordScreen(api: Api, user: User?, forced: Boolean, onDone:
 }
 
 @Composable
-private fun HomeScreen(api: Api, user: User?, onOpen: (Person) -> Unit, onSettings: () -> Unit) {
+private fun HomeScreen(api: Api, user: User?, onOpen: (Person) -> Unit, onSettings: () -> Unit, onSingle: (Person) -> Unit) {
     val persons = rememberLoad { api.persons() }
+    val doses = rememberTodayDoses(api, null)
+    val snack = remember { SnackbarHostState() }
+    val admin = user?.role == "admin"
     ReminderSync(api)
+    // Quien no es administrador y tiene una sola ficha entra directo a ella.
+    val single = (persons.state as? Load.Ok)?.value?.singleOrNull()?.takeIf { !admin }
+    LaunchedEffect(single?.id) { if (single != null) onSingle(single) }
+    if (single != null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
                 title = { Text("Health Hub") },
@@ -241,9 +258,10 @@ private fun HomeScreen(api: Api, user: User?, onOpen: (Person) -> Unit, onSettin
     ) { pad ->
         Box(Modifier.padding(pad)) {
             LoadView(persons) { list ->
-                PullToRefreshBox(isRefreshing = persons.refreshing, onRefresh = persons.reload) {
+                PullToRefreshBox(isRefreshing = persons.refreshing, onRefresh = { persons.reload(); doses.reload() }) {
                     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                        if (list.isEmpty()) item { Empty("Todavía no hay fichas. Creá la primera desde la web.") }
+                        item { TodayDoses(api, doses, snack) }
+                        if (list.isEmpty()) item { Empty(if (admin) "Todavía no hay fichas. Creá la primera desde la web." else "Todavía no tenés una ficha. Pedile al administrador que te la comparta.") }
                         items(list, key = { it.id }) { p -> PersonCard(p) { onOpen(p) } }
                     }
                 }

@@ -91,6 +91,9 @@ func TestRecetas(t *testing.T) {
 }
 
 func TestStockPastillas(t *testing.T) {
+	// Conteo viejo: antes de manualSince el stock se descontaba solo cada día.
+	defer func(v string) { manualSince = v }(manualSince)
+	manualSince = "2099-01-01"
 	ts, s := newServer(t)
 	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC) // jueves 10/12 en Argentina
 	s.now = func() time.Time { return day }
@@ -145,6 +148,9 @@ func TestStockPastillas(t *testing.T) {
 }
 
 func TestRetirosYVentaLibre(t *testing.T) {
+	// Conteo viejo: antes de manualSince el stock se descontaba solo cada día.
+	defer func(v string) { manualSince = v }(manualSince)
+	manualSince = "2099-01-01"
 	ts, s := newServer(t)
 	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return day }
@@ -223,4 +229,81 @@ func TestRetirosYVentaLibre(t *testing.T) {
 	admin.do("POST", base, map[string]any{"kind": "homeopatia", "drug": "x"}, 400)
 	admin.do("POST", base, map[string]any{"drug": "x"}, 400) // receta sin vigencia
 	admin.do("POST", base, map[string]any{"kind": "venta_libre", "drug": "x", "valid_from": "2026-12-10", "valid_to": "2026-12-01"}, 400)
+}
+
+func TestTomas(t *testing.T) {
+	defer func(v string) { manualSince = v }(manualSince)
+	manualSince = "2026-12-12"
+	ts, s := newServer(t)
+	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC) // jueves 10/12: todavía se descuenta solo
+	s.now = func() time.Time { return day }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	// 20 pastillas el 10/12, 2 por día (08:00 y 20:00): el 11 se descuentan solas (quedan 18);
+	// desde el 12 solo con «Tomé».
+	rx := admin.do("POST", base, map[string]any{
+		"drug": "Losartán", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "alarms": []string{"20:00", "08:00"},
+		"pills_stock": 20, "pills_per_day": 2, "stock_alert_days": 3,
+	}, 201)
+	id := rx["id"].(string)
+	day = time.Date(2026, 12, 13, 15, 0, 0, 0, time.UTC) // domingo 13: el 12 no se tomó nada
+	admin = login(t, ts.URL, "admin", "Raiz-segura-123")
+	get := func() map[string]any {
+		for _, x := range admin.list(base) {
+			if m := x.(map[string]any); m["id"] == id {
+				return m
+			}
+		}
+		return nil
+	}
+	x := get()
+	ds := x["doses_today"].([]any)
+	if x["pills_left"] != 18.0 || len(ds) != 2 || ds[0].(map[string]any)["time"] != "08:00" || ds[0].(map[string]any)["pills"] != 1.0 || ds[0].(map[string]any)["taken"] != false {
+		t.Fatalf("antes de tomar: %v", x)
+	}
+	// 18 alcanzan para hoy (2) y 8 días más: se terminan el 22.
+	if x["runs_out_on"] != "2026-12-22" {
+		t.Errorf("proyección: %v", x["runs_out_on"])
+	}
+	tk := admin.do("POST", base+"/"+id+"/intakes", map[string]any{"time": "08:00"}, 201)
+	ds = tk["doses_today"].([]any)
+	if tk["pills_left"] != 17.0 || tk["stock_date"] != "2026-12-13" || ds[0].(map[string]any)["taken"] != true || ds[0].(map[string]any)["by"] != "admin" || ds[1].(map[string]any)["taken"] != false {
+		t.Errorf("después de tomar: %v", tk)
+	}
+	if tk["runs_out_on"] != "2026-12-22" {
+		t.Errorf("tomar lo que tocaba no cambia la proyección: %v", tk["runs_out_on"])
+	}
+	admin.do("POST", base+"/"+id+"/intakes", map[string]any{"time": "08:00"}, 409) // ya tomada
+	admin.do("POST", base+"/"+id+"/intakes", map[string]any{"time": "13:00"}, 400) // no hay toma
+	// Al día siguiente, si no se marca nada, el stock no baja.
+	day = day.AddDate(0, 0, 1)
+	admin = login(t, ts.URL, "admin", "Raiz-segura-123")
+	if x = get(); x["pills_left"] != 17.0 || x["doses_today"].([]any)[0].(map[string]any)["taken"] != false {
+		t.Errorf("día siguiente: %v", x)
+	}
+	// Deshacer una toma devuelve las pastillas.
+	tk = admin.do("POST", base+"/"+id+"/intakes", map[string]any{"time": "20:00"}, 201)
+	iid := tk["doses_today"].([]any)[1].(map[string]any)["intake_id"].(string)
+	if tk["pills_left"] != 16.0 {
+		t.Errorf("segunda toma: %v", tk["pills_left"])
+	}
+	un := admin.do("DELETE", base+"/"+id+"/intakes/"+iid, nil, 200)
+	if un["pills_left"] != 17.0 || un["doses_today"].([]any)[1].(map[string]any)["taken"] != false {
+		t.Errorf("deshacer: %v", un)
+	}
+	admin.do("DELETE", base+"/"+id+"/intakes/"+iid, nil, 404)
+
+	// Sin control de stock también se marca la toma (sin descontar nada).
+	free := admin.do("POST", base, map[string]any{"kind": "venta_libre", "medication": "Vitamina D"}, 201)
+	f := admin.do("POST", base+"/"+free["id"].(string)+"/intakes", map[string]any{"time": ""}, 201)
+	if f["doses_today"].([]any)[0].(map[string]any)["taken"] != true || f["pills_left"] != 0.0 {
+		t.Errorf("sin stock: %v", f)
+	}
+	// Suspendida: hoy no hay tomas.
+	sus := admin.do("PUT", base+"/"+free["id"].(string), map[string]any{"medication": "Vitamina D", "suspended": true}, 200)
+	if len(sus["doses_today"].([]any)) != 0 {
+		t.Errorf("suspendida: %v", sus)
+	}
 }

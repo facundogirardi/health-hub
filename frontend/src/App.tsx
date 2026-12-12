@@ -46,6 +46,7 @@ export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [persons, setPersons] = useState<Person[]>([]);
+  const [personsLoaded, setPersonsLoaded] = useState(false);
   const [toastMsg, setToast] = useState("");
   const [menu, setMenu] = useState(false);
   const hash = useHash();
@@ -64,6 +65,7 @@ export function App() {
   const reloadPersons = useCallback(async () => {
     try {
       setPersons(await api.get<Person[]>("/api/persons"));
+      setPersonsLoaded(true);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 403)) throw e;
     }
@@ -84,15 +86,22 @@ export function App() {
     await api.post("/api/auth/logout");
     setUser(null);
     setPersons([]);
+    setPersonsLoaded(false);
     location.hash = "/";
   };
 
+  if (!personsLoaded) return <div className="center"><div className="spinner" /></div>;
+
+  // Quien no es administrador y tiene una sola ficha entra directo a ella, sin elegir persona.
+  const admin = user.role === "admin";
+  const single = !admin && persons.length === 1 ? persons[0] : null;
   const parts = hash.split("/").filter(Boolean);
   let page: React.ReactNode;
   if (parts[0] === "p" && parts[1]) page = <PersonPage key={parts[1]} id={parts[1]} tab={parts[2] ?? "resumen"} action={parts[3]} />;
-  else if (parts[0] === "nueva-persona") page = <PersonForm />;
+  else if (parts[0] === "nueva-persona" && admin) page = <PersonForm />;
   else if (parts[0] === "admin" && user.role === "admin") page = <Admin tab={parts[1] ?? "estado"} />;
   else if (parts[0] === "cuenta") page = <div className="card" style={{ maxWidth: 480 }}><ChangePassword user={user} onDone={(u) => { setUser(u); toast("Contraseña actualizada"); }} /></div>;
+  else if (single) page = <PersonPage key={single.id} id={single.id} tab="resumen" />;
   else page = <Home />;
 
   return (
@@ -100,10 +109,10 @@ export function App() {
       <div className="layout">
         <aside className={"sidebar" + (menu ? " open" : "")} aria-label="Navegación">
           <div className="brand"><Logo /> Health Hub</div>
-          <a className={"nav-item" + (parts.length === 0 ? " active" : "")} href="#/">🏠 Inicio</a>
-          <div className="nav-title">Personas</div>
+          {!single && <a className={"nav-item" + (parts.length === 0 ? " active" : "")} href="#/">🏠 Inicio</a>}
+          <div className="nav-title">{single ? "Mi ficha" : "Personas"}</div>
           {persons.map((p, i) => (
-            <a key={p.id} href={`#/p/${p.id}`} className={"nav-item" + (parts[1] === p.id ? " active" : "")}>
+            <a key={p.id} href={single ? "#/" : `#/p/${p.id}`} className={"nav-item" + (parts[1] === p.id || (single && parts.length === 0) ? " active" : "")}>
               <span className="avatar" style={{ background: personColor(p, i) }}>{p.name.slice(0, 1).toUpperCase()}</span>
               <span>
                 {p.name}
@@ -111,7 +120,7 @@ export function App() {
               </span>
             </a>
           ))}
-          <a className="nav-item" href="#/nueva-persona">＋ Agregar persona</a>
+          {admin && <a className="nav-item" href="#/nueva-persona">＋ Agregar persona</a>}
           <div className="bottom">
             {user.role === "admin" && <a className={"nav-item" + (parts[0] === "admin" ? " active" : "")} href="#/admin">⚙️ Administración</a>}
             <a className={"nav-item" + (parts[0] === "cuenta" ? " active" : "")} href="#/cuenta">🔑 Mi cuenta</a>
