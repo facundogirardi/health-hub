@@ -76,11 +76,18 @@ import kotlinx.coroutines.launch
 private val TABS = listOf("Resumen", "Recetas", "Pastillas", "Documentos", "Métricas", "Historia")
 
 @Composable
-fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> Unit) {
+fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> Unit, onSettings: (() -> Unit)? = null) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val snack = remember { SnackbarHostState() }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { TextButton(onClick = onBack) { Text("‹") } }) },
+        topBar = {
+            // Con onSettings es la pantalla principal (usuario con una sola ficha): sin volver, con la cuenta.
+            TopAppBar(
+                title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { if (onSettings == null) TextButton(onClick = onBack) { Text("‹") } },
+                actions = { if (onSettings != null) TextButton(onClick = onSettings) { Text("Cuenta") } },
+            )
+        },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
@@ -122,6 +129,7 @@ private fun KV(k: String, v: String) {
 @Composable
 private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState) {
     val ov = rememberLoad(pid) { api.overview(pid) }
+    val doses = rememberTodayDoses(api, pid)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var checkup by remember { mutableStateOf(false) }
@@ -132,8 +140,9 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
             ov.reload()
             scope.launch { snack.showSnackbar("Valores guardados") }
         })
-        PullToRefreshBox(isRefreshing = ov.refreshing, onRefresh = ov.reload) {
+        PullToRefreshBox(isRefreshing = ov.refreshing, onRefresh = { ov.reload(); doses.reload() }) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+                item { TodayDoses(api, doses, snack, onChange = ov.reload) }
                 item {
                     Section("¿Qué querés cargar?") { QuickAdd { checkupKind = it; checkup = true } }
                 }

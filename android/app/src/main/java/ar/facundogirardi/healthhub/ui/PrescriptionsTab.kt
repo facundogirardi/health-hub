@@ -298,7 +298,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
             title = { Text("📦 Stock de ${x.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("¿Cuántas pastillas tenés ahora? Desde hoy se descuentan las tomas.", style = MaterialTheme.typography.bodyMedium)
+                    Text("¿Cuántas pastillas tenés ahora? Cada toma se descuenta al tocar «Tomé» en Tomas de hoy.", style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(count, { count = it }, label = { Text("Pastillas que tengo") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(perDay, { perDay = it }, label = { Text("Pastillas por día") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }

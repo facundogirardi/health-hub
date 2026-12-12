@@ -94,12 +94,24 @@ data class Prescription(
     val pickups: List<Pickup> = emptyList(),
     @SerialName("picked_up") val pickedUp: Boolean = false,
     @SerialName("last_pickup") val lastPickup: String = "",
+    /** Tomas de hoy (vacío si hoy no toca): «Tomé» descuenta sus pastillas del stock. */
+    @SerialName("doses_today") val dosesToday: List<Dose> = emptyList(),
 ) {
     val name: String get() = medication.ifBlank { drug }
     val isOtc: Boolean get() = kind == "venta_libre"
     /** Se está tomando: ni vencida ni suspendida. */
     val isActive: Boolean get() = status != "vencida" && status != "suspendida"
 }
+
+/** Toma de hoy: horario (vacío si no tiene alarmas) y si ya se marcó «Tomé». */
+@Serializable
+data class Dose(
+    val time: String = "",
+    val pills: Double = 0.0,
+    val taken: Boolean = false,
+    @SerialName("intake_id") val intakeId: String = "",
+    val by: String = "",
+)
 
 /** Retiro de la farmacia (receta) o compra (venta libre). */
 @Serializable
