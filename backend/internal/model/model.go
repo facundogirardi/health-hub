@@ -146,11 +146,36 @@ type AuditEntry struct {
 	IP       string    `json:"ip" firestore:"ip"`
 }
 
+// Tipos de medicamento: con receta o de venta libre (aspirinetas, ibuprofeno…). Los de venta
+// libre no tienen vigencia ni aviso para pedir receta, pero sí stock y aviso para comprar.
+const (
+	KindRx  = "receta"
+	KindOTC = "venta_libre"
+)
+
+// Pickup es un retiro de la farmacia (receta) o una compra (venta libre). Si trae Pills, se
+// sumaron al stock el día que se cargó.
+type Pickup struct {
+	ID        string    `json:"id" firestore:"id"`
+	Date      string    `json:"date" firestore:"date"` // AAAA-MM-DD
+	Pharmacy  string    `json:"pharmacy" firestore:"pharmacy"`
+	Quantity  string    `json:"quantity" firestore:"quantity"` // ej.: 2 cajas
+	Pills     float64   `json:"pills" firestore:"pills"`       // pastillas sumadas al stock
+	Price     float64   `json:"price" firestore:"price"`       // lo que se pagó (opcional)
+	Notes     string    `json:"notes" firestore:"notes"`
+	By        string    `json:"by" firestore:"by"` // usuario que lo cargó
+	CreatedAt time.Time `json:"created_at" firestore:"created_at"`
+}
+
 // Prescription es una receta cargada a mano: qué medicamento, cómo tomarlo, la vigencia
 // y los avisos. Las alarmas de toma (Alarms) las programa cada teléfono con la app.
+// Con Kind = venta_libre es un medicamento sin receta: ValidFrom/ValidTo pueden quedar vacíos.
 type Prescription struct {
 	ID           string   `json:"id" firestore:"-"`
 	PersonID     string   `json:"person_id" firestore:"person_id"`
+	Kind         string   `json:"kind" firestore:"kind"`                 // receta (o vacío, las viejas) o venta_libre
+	Suspended    bool     `json:"suspended" firestore:"suspended"`       // ya no se toma: sin alarmas ni avisos
+	Pickups      []Pickup `json:"pickups" firestore:"pickups"`           // historial de retiros / compras
 	Medication   string   `json:"medication" firestore:"medication"`     // nombre comercial
 	Drug         string   `json:"drug" firestore:"drug"`                 // droga / principio activo
 	Presentation string   `json:"presentation" firestore:"presentation"` // ej.: comprimidos 10 mg x 30
@@ -179,9 +204,11 @@ type Prescription struct {
 	UpdatedAt      time.Time `json:"updated_at" firestore:"updated_at"`
 
 	// Calculados al responder.
-	Status    string `json:"status" firestore:"-"`     // futura, vigente, vencida
-	RemindOn  string `json:"remind_on" firestore:"-"`  // fecha del aviso para pedir otra receta
-	RemindDue bool   `json:"remind_due" firestore:"-"` // ya pasó la fecha del aviso y la receta no venció
+	Status     string `json:"status" firestore:"-"`      // futura, vigente, vencida, suspendida
+	PickedUp   bool   `json:"picked_up" firestore:"-"`   // tiene al menos un retiro / compra
+	LastPickup string `json:"last_pickup" firestore:"-"` // fecha del último
+	RemindOn   string `json:"remind_on" firestore:"-"`   // fecha del aviso para pedir otra receta
+	RemindDue  bool   `json:"remind_due" firestore:"-"`  // ya pasó la fecha del aviso y la receta no venció
 
 	PillsLeft    float64 `json:"pills_left" firestore:"-"`     // estimado para hoy
 	RunsOutOn    string  `json:"runs_out_on" firestore:"-"`    // primer día sin pastillas suficientes

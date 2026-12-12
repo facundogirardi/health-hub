@@ -7,9 +7,10 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/facundogirardi/health-hub/internal/blob"
@@ -39,7 +40,7 @@ func newServer(t *testing.T) (*httptest.Server, *Server) {
 }
 
 func newClient(t *testing.T, url string) *client {
-	jar, _ := cookiejar.New(nil)
+	jar := &clockJar{c: map[string]*http.Cookie{}}
 	return &client{t: t, url: url, h: &http.Client{Jar: jar}}
 }
 
@@ -263,8 +264,6 @@ func TestSeguridad(t *testing.T) {
 		t.Errorf("CSRF: %d", resp.StatusCode)
 	}
 	// Cookie HttpOnly + SameSite=Strict
-	jar := c.h.Jar.(*cookiejar.Jar)
-	_ = jar
 	r2 := newClient(t, ts.URL)
 	req, _ = http.NewRequest("POST", ts.URL+"/api/auth/login", strings.NewReader(`{"username":"admin","password":"Raiz-segura-123"}`))
 	req.Header.Set("X-Requested-With", "health-hub")
@@ -290,4 +289,33 @@ func TestSeguridad(t *testing.T) {
 	if out["error"] != "usuario o contraseña incorrectos" {
 		t.Errorf("%v", out)
 	}
+}
+
+// clockJar guarda las cookies sin mirar su vencimiento: los tests simulan fechas (s.now) y una
+// sesión creada "en el pasado" no tiene que perderse por el reloj real. Vence solo con MaxAge < 0.
+type clockJar struct {
+	mu sync.Mutex
+	c  map[string]*http.Cookie
+}
+
+func (j *clockJar) SetCookies(_ *url.URL, cs []*http.Cookie) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, c := range cs {
+		if c.MaxAge < 0 || c.Value == "" {
+			delete(j.c, c.Name)
+		} else {
+			j.c[c.Name] = &http.Cookie{Name: c.Name, Value: c.Value}
+		}
+	}
+}
+
+func (j *clockJar) Cookies(_ *url.URL) []*http.Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make([]*http.Cookie, 0, len(j.c))
+	for _, c := range j.c {
+		out = append(out, c)
+	}
+	return out
 }

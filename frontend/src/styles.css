@@ -274,3 +274,8 @@ fieldset.kind-fields legend + * { clear: both; }
 .pill-nums .big { font-size: 28px; font-weight: 500; line-height: 1.1; }
 .pill-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .pill-bar span { display: block; height: 100%; border-radius: 999px; transition: width 0.4s; }
+
+/* Historial de retiros dentro de la tarjeta de una receta */
+.pickups { list-style: none; margin: 8px 0 0; padding: 8px 12px; background: var(--surface-2); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; }
+.pickups li, .timeline .pickups li { display: flex; background: none; border: none; border-radius: 0; padding: 0; justify-content: space-between; align-items: center; gap: 8px; }
+.pickups button { padding: 0 6px; }

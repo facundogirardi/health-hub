@@ -49,16 +49,16 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-// Control de pastillas: cuántas tengo y cuántas tomo de cada receta vigente (igual que en la web).
+// Control de pastillas: cuántas tengo y cuántas tomo de cada receta vigente y de los de venta libre
+// (igual que en la web). Comprar o retirar queda en el historial y suma al stock.
 // Los datos viven en la receta; el servidor descuenta las tomas y calcula cuándo se terminan.
 
-private enum class PillMode { COMPRE, CORREGIR, CONFIG }
+private enum class PillMode { CORREGIR, CONFIG }
 
 private val OK = Color(0xFF1B7F3B)
 private val WARN_PILL = Color(0xFFB26A00)
 
 private fun tracked(x: Prescription) = x.pillsPerDay > 0 && x.stockDate.isNotBlank()
-private fun boxSize(x: Prescription) = Regex("""x\s*(\d+)""", RegexOption.IGNORE_CASE).find(x.presentation)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 private fun daysTo(iso: String) = runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(iso)) }.getOrDefault(0L)
 private fun num(s: String) = s.trim().replace(",", ".").toDoubleOrNull()
 
@@ -66,9 +66,10 @@ private fun num(s: String) = s.trim().replace(",", ".").toDoubleOrNull()
 fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
     val data = rememberLoad(pid) { api.prescriptions(pid) }
     var edit by remember { mutableStateOf<Pair<Prescription, PillMode>?>(null) }
+    var pickingUp by remember { mutableStateOf<Prescription?>(null) }
     val scope = rememberCoroutineScope()
     LoadView(data) { list ->
-        val active = list.filter { it.status != "vencida" }
+        val active = list.filter { it.isActive }
         val withStock = active.filter(::tracked).sortedBy { it.runsOutOn.ifBlank { "9" } }
         val without = active.filterNot(::tracked)
         PullToRefreshBox(isRefreshing = data.refreshing, onRefresh = data.reload) {
@@ -81,8 +82,8 @@ fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
                         Stat("$alerts", "por terminarse", Modifier.weight(1f), if (alerts > 0) MaterialTheme.colorScheme.error else null)
                     }
                 }
-                if (active.isEmpty()) item { Empty("No hay recetas vigentes. El control de pastillas usa las recetas: cargá una en la pestaña Recetas.") }
-                items(withStock, key = { it.id }) { x -> PillCard(x, onEdit = { m -> edit = x to m }) }
+                if (active.isEmpty()) item { Empty("No hay recetas vigentes ni medicamentos de venta libre. Cargalos en la pestaña Recetas (＋ Nuevo → Receta o Venta libre).") }
+                items(withStock, key = { it.id }) { x -> PillCard(x, onEdit = { m -> edit = x to m }, onPickup = { pickingUp = x }) }
                 if (without.isNotEmpty()) {
                     item { Text("Sin control de pastillas", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
                     items(without, key = { "n" + it.id }) { x ->
@@ -90,7 +91,7 @@ fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(x.name, fontWeight = FontWeight.Medium)
-                                    val info = listOf(x.presentation, x.dose).filter { it.isNotBlank() }.joinToString(" · ")
+                                    val info = listOf(if (x.isOtc) "venta libre" else "", x.presentation, x.dose).filter { it.isNotBlank() }.joinToString(" · ")
                                     if (info.isNotBlank()) Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 TextButton(onClick = { edit = x to PillMode.CONFIG }) { Text("Controlar") }
@@ -102,6 +103,11 @@ fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
         }
     }
     edit?.let { (x, mode) -> PillDialog(api, pid, x, mode, onDismiss = { edit = null }, onDone = { msg -> edit = null; data.reload(); scope.launch { snack.showSnackbar(msg) } }) }
+    pickingUp?.let { x ->
+        val loaded = data.state
+        val pharmacies = (if (loaded is Load.Ok) loaded.value else emptyList()).flatMap { r -> r.pickups.map { it.pharmacy } }.filter { it.isNotBlank() }.distinct()
+        PickupDialog(api, pid, x, pharmacies, onDismiss = { pickingUp = null }, onDone = { msg -> pickingUp = null; data.reload(); scope.launch { snack.showSnackbar(msg) } })
+    }
 }
 
 @Composable
@@ -115,7 +121,7 @@ private fun Stat(value: String, label: String, modifier: Modifier, color: Color?
 }
 
 @Composable
-private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit) {
+private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit, onPickup: () -> Unit) {
     val days = if (x.runsOutOn.isBlank()) 0L else daysTo(x.runsOutOn)
     val out = days <= 0
     val tone = when {
@@ -129,7 +135,7 @@ private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("💊 ${x.name}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text((if (x.isOtc) "🛒 " else "💊 ") + x.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 if (x.dose.isNotBlank()) Text(x.dose, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(
@@ -149,11 +155,12 @@ private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit) {
                 fontWeight = if (x.stockDue) FontWeight.Bold else FontWeight.Normal,
             )
             Text(
-                "Contadas el ${fmtDate(x.stockDate)}" + if (x.alarms.isNotEmpty()) " · ⏰ ${x.alarms.joinToString(", ")}" else "",
+                "Contadas el ${fmtDate(x.stockDate)}" + (if (x.alarms.isNotEmpty()) " · ⏰ ${x.alarms.joinToString(", ")}" else "") +
+                    if (x.lastPickup.isNotBlank()) " · ${if (x.isOtc) "comprada" else "retirada"} el ${fmtDate(x.lastPickup)}" else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { onEdit(PillMode.COMPRE) }) { Text("＋ Compré") }
+                Button(onClick = onPickup) { Text(if (x.isOtc) "🛒 Compré" else "✔ Retiré") }
                 OutlinedButton(onClick = { onEdit(PillMode.CORREGIR) }) { Text("Corregir") }
                 TextButton(onClick = { onEdit(PillMode.CONFIG) }) { Text("⚙") }
             }
@@ -175,28 +182,27 @@ private fun PillDialog(api: Api, pid: String, x: Prescription, mode: PillMode, o
     val scope = rememberCoroutineScope()
     val onAuthLost = LocalOnAuthLost.current
     val has = tracked(x)
-    var amount by remember { mutableStateOf(if (mode == PillMode.COMPRE) boxSize(x).takeIf { it > 0 }?.toString().orEmpty() else if (has) fmtNum(x.pillsLeft) else "") }
+    var amount by remember { mutableStateOf(if (has) fmtNum(x.pillsLeft) else if (x.pillsStock > 0) fmtNum(x.pillsStock) else "") }
     var perDay by remember { mutableStateOf(if (x.pillsPerDay > 0) fmtNum(x.pillsPerDay) else maxOf(1, x.alarms.size).toString()) }
     var alertDays by remember { mutableStateOf((x.stockAlertDays.takeIf { it > 0 } ?: 5).toString()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val a = num(amount)
     val pd = num(perDay)
-    val total = if (mode == PillMode.COMPRE) (if (has) x.pillsLeft else 0.0) + (a ?: 0.0) else a ?: 0.0
+    val total = a ?: 0.0
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(when (mode) { PillMode.COMPRE -> "Compré ${x.name}"; PillMode.CORREGIR -> "Corregir ${x.name}"; PillMode.CONFIG -> "Control de ${x.name}" }) },
+        title = { Text(if (mode == PillMode.CORREGIR) "Corregir ${x.name}" else "Control de ${x.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(amount, { amount = it }, label = { Text(if (mode == PillMode.COMPRE) "¿Cuántas compraste?" else "¿Cuántas tenés ahora?") }, singleLine = true, keyboardOptions = decimal)
-                if (mode != PillMode.COMPRE) OutlinedTextField(perDay, { perDay = it }, label = { Text("¿Cuántas tomás por día?") }, singleLine = true, keyboardOptions = decimal)
+                OutlinedTextField(amount, { amount = it }, label = { Text("¿Cuántas tenés ahora?") }, singleLine = true, keyboardOptions = decimal)
+                OutlinedTextField(perDay, { perDay = it }, label = { Text("¿Cuántas tomás por día?") }, singleLine = true, keyboardOptions = decimal)
                 if (mode == PillMode.CONFIG) OutlinedTextField(alertDays, { s -> alertDays = s.filter { it.isDigit() }.take(3) }, label = { Text("Avisarme días antes de que se terminen") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 if (pd != null && pd > 0 && total > 0) {
                     Text(
-                        (if (mode == PillMode.COMPRE && has) "Tenías ${fmtNum(x.pillsLeft)} + ${fmtNum(a ?: 0.0)} = ${fmtNum(total)}. " else "") +
-                            "Alcanzan para unos ${(total / pd).toInt()} días de toma.",
+                        "Alcanzan para unos ${(total / pd).toInt()} días de toma.",
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                     )
                 }
@@ -215,7 +221,7 @@ private fun PillDialog(api: Api, pid: String, x: Prescription, mode: PillMode, o
                         val ad = alertDays.toIntOrNull()?.coerceIn(0, 120) ?: 5
                         api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = ad).toInput(pillsStock = total, counted = true))
                         syncReminders(api, ctx)
-                        onDone(if (mode == PillMode.COMPRE) "Sumadas ${fmtNum(a)} pastillas" else "Control actualizado")
+                        onDone("Control actualizado")
                     } catch (e: ApiException) {
                         if (e.code == 401) onAuthLost() else error = e.message
                     } finally {

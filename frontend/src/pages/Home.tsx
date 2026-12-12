@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { personColor, useApp } from "../App";
 import type { Prescription } from "../types";
-import { remindText, rxName } from "./Prescriptions";
+import { isOTC, remindText, rxName, stockText } from "./Prescriptions";
+
+type Rx = Prescription & { person_name: string };
 
 export function Home() {
   const { user, persons } = useApp();
-  const [due, setDue] = useState<(Prescription & { person_name: string })[]>([]);
+  const [due, setDue] = useState<Rx[]>([]);
   useEffect(() => {
-    api.get<(Prescription & { person_name: string })[]>("/api/prescriptions").then((xs) => setDue(xs.filter((x) => x.remind_due))).catch(() => {});
+    api.get<Rx[]>("/api/prescriptions").then((xs) => setDue(xs.filter((x) => x.remind_due || x.stock_due))).catch(() => {});
   }, [persons.length]);
   return (
     <div className="stack">
@@ -16,9 +18,14 @@ export function Home() {
         <h1>Hola, {user.display_name}</h1>
         <p className="muted">Elegí una persona para ver su historia clínica, estudios y métricas, o agregá a alguien de tu familia.</p>
       </div>
-      {due.map((x) => (
+      {due.filter((x) => x.remind_due).map((x) => (
         <a key={x.id} href={`#/p/${x.person_id}/recetas`} className="notice" style={{ borderColor: "var(--warn)", color: "inherit", textDecoration: "none" }}>
           <b style={{ color: "var(--warn)" }}>🔔 {x.person_name} · {rxName(x)}:</b> {remindText(x)}
+        </a>
+      ))}
+      {due.filter((x) => x.stock_due).map((x) => (
+        <a key={"s" + x.id} href={`#/p/${x.person_id}/pastillas`} className="notice" style={{ borderColor: "var(--danger)", color: "inherit", textDecoration: "none" }}>
+          <b style={{ color: "var(--danger)" }}>{isOTC(x) ? "🛒" : "💊"} {x.person_name} · {rxName(x)}:</b> {stockText(x)}
         </a>
       ))}
       {persons.length === 0 ? (

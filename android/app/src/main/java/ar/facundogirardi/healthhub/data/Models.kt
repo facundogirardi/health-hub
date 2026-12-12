@@ -87,9 +87,43 @@ data class Prescription(
     @SerialName("runs_out_on") val runsOutOn: String = "",
     @SerialName("stock_alert_on") val stockAlertOn: String = "",
     @SerialName("stock_due") val stockDue: Boolean = false,
+    /** receta o venta_libre (aspirinetas, ibuprofeno…): sin vigencia ni aviso de receta, con stock. */
+    val kind: String = "receta",
+    /** Ya no se toma: sin alarmas ni avisos. */
+    val suspended: Boolean = false,
+    val pickups: List<Pickup> = emptyList(),
+    @SerialName("picked_up") val pickedUp: Boolean = false,
+    @SerialName("last_pickup") val lastPickup: String = "",
 ) {
     val name: String get() = medication.ifBlank { drug }
+    val isOtc: Boolean get() = kind == "venta_libre"
+    /** Se está tomando: ni vencida ni suspendida. */
+    val isActive: Boolean get() = status != "vencida" && status != "suspendida"
 }
+
+/** Retiro de la farmacia (receta) o compra (venta libre). */
+@Serializable
+data class Pickup(
+    val id: String = "",
+    val date: String = "",
+    val pharmacy: String = "",
+    val quantity: String = "",
+    val pills: Double = 0.0,
+    val price: Double = 0.0,
+    val notes: String = "",
+    val by: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class PickupInput(
+    val date: String,
+    val pharmacy: String,
+    val quantity: String,
+    val pills: Double,
+    val price: Double,
+    val notes: String,
+)
 
 /** Lo que se manda al crear o modificar una receta. */
 @Serializable
@@ -114,6 +148,8 @@ data class PrescriptionInput(
     @SerialName("pills_per_day") val pillsPerDay: Double? = null,
     @SerialName("stock_alert_days") val stockAlertDays: Int? = null,
     @SerialName("stock_counted") val stockCounted: Boolean = false,
+    val kind: String? = null,
+    val suspended: Boolean? = null,
 )
 
 @Serializable

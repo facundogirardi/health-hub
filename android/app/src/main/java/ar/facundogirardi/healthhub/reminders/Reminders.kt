@@ -74,7 +74,7 @@ object Reminders {
         reschedule(ctx)
     }
 
-    fun hasAnyReminder(list: List<Prescription>) = list.any { it.status != "vencida" && (it.alarms.isNotEmpty() || it.remindDays > 0 || (it.stockAlertDays > 0 && it.pillsPerDay > 0)) }
+    fun hasAnyReminder(list: List<Prescription>) = list.any { it.isActive && (it.alarms.isNotEmpty() || it.remindDays > 0 || (it.stockAlertDays > 0 && it.pillsPerDay > 0)) }
 
     fun canNotify(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -94,7 +94,7 @@ object Reminders {
         val dueNow = mutableListOf<Pair<String, Planned>>()
 
         for (x in cached(ctx)) {
-            if (x.id in muted) continue
+            if (x.id in muted || x.suspended) continue
             val who = if (x.personName.isNotBlank()) "${x.personName}: " else ""
             for (t in x.alarms) {
                 val at = nextDose(x, t, now) ?: continue
@@ -105,8 +105,12 @@ object Reminders {
             stockAt(x, now)?.let { at ->
                 val key = "$KIND_STOCK|${x.id}|${x.stockAlertOn}|${x.runsOutOn}"
                 if (key !in notified) {
-                    val text = "${who}las pastillas se terminan el ${fmt(x.runsOutOn)}. Comprá más y actualizá el stock en la app."
-                    val planned = Planned(millis(at), KIND_STOCK, "💊 Se termina ${x.name}", text)
+                    val text = if (x.isOtc) {
+                        "${who}las pastillas se terminan el ${fmt(x.runsOutOn)}. Comprá más y tocá «Compré» en la app."
+                    } else {
+                        "${who}las pastillas se terminan el ${fmt(x.runsOutOn)}. Retirá más en la farmacia (o pedí la receta) y marcalo en la app."
+                    }
+                    val planned = Planned(millis(at), KIND_STOCK, if (x.isOtc) "🛒 Comprar ${x.name}" else "💊 Se termina ${x.name}", text)
                     if (at.isAfter(now)) plan[key] = planned else dueNow += key to planned
                 }
             }
@@ -166,14 +170,18 @@ object Reminders {
         }
     }
 
-    /** Próxima toma en el horario t (HH:MM), dentro de la vigencia y en los días elegidos. */
+    /**
+     * Próxima toma en el horario t (HH:MM), dentro de la vigencia y en los días elegidos.
+     * Los de venta libre pueden no tener fechas: sin «desde» empiezan hoy, sin «hasta» no terminan.
+     */
     fun nextDose(x: Prescription, t: String, now: LocalDateTime): LocalDateTime? {
         val time = runCatching { LocalTime.parse(t) }.getOrNull() ?: return null
-        val from = runCatching { LocalDate.parse(x.validFrom) }.getOrNull() ?: return null
-        val to = runCatching { LocalDate.parse(x.validTo) }.getOrNull() ?: return null
-        var d = maxOf(now.toLocalDate(), from)
+        val from = if (x.validFrom.isBlank()) null else runCatching { LocalDate.parse(x.validFrom) }.getOrNull() ?: return null
+        val to = if (x.validTo.isBlank()) null else runCatching { LocalDate.parse(x.validTo) }.getOrNull() ?: return null
+        if (from == null && to == null && !x.isOtc) return null
+        var d = if (from == null) now.toLocalDate() else maxOf(now.toLocalDate(), from)
         repeat(8) {
-            if (d.isAfter(to)) return null
+            if (to != null && d.isAfter(to)) return null
             val at = d.atTime(time)
             if (at.isAfter(now) && (x.weekdays.isEmpty() || d.dayOfWeek.value in x.weekdays)) return at
             d = d.plusDays(1)
@@ -183,7 +191,7 @@ object Reminders {
 
     /** Momento del aviso para pedir otra receta (a las 9), o null si no corresponde. */
     fun renewAt(x: Prescription, now: LocalDateTime): LocalDateTime? {
-        if (x.remindDays <= 0 || x.remindOn.isBlank()) return null
+        if (x.isOtc || x.suspended || x.remindDays <= 0 || x.remindOn.isBlank()) return null
         val on = runCatching { LocalDate.parse(x.remindOn) }.getOrNull() ?: return null
         val to = runCatching { LocalDate.parse(x.validTo) }.getOrNull() ?: return null
         if (now.toLocalDate().isAfter(to)) return null
@@ -192,7 +200,7 @@ object Reminders {
 
     /** Momento del aviso de stock (a las 9), o null si no corresponde. */
     fun stockAt(x: Prescription, now: LocalDateTime): LocalDateTime? {
-        if (x.stockAlertDays <= 0 || x.stockAlertOn.isBlank() || x.status == "vencida") return null
+        if (x.stockAlertDays <= 0 || x.stockAlertOn.isBlank() || !x.isActive) return null
         val on = runCatching { LocalDate.parse(x.stockAlertOn) }.getOrNull() ?: return null
         val out = runCatching { LocalDate.parse(x.runsOutOn) }.getOrNull() ?: return null
         if (now.toLocalDate().isAfter(out.plusDays(7))) return null
