@@ -5,7 +5,7 @@ import { api, fmtBytes, fmtDate, fmtNum, RECORD_LABELS } from "../api";
 import { personColor, useApp } from "../App";
 import type { Overview } from "../types";
 import { Records } from "./Records";
-import { Prescriptions, remindText, rxName, stockText } from "./Prescriptions";
+import { isOTC, Prescriptions, remindText, rxName, stockText } from "./Prescriptions";
 import { Documents } from "./Documents";
 import { Pills } from "./Pills";
 import { Metrics } from "./Metrics";
@@ -51,8 +51,8 @@ export function PersonPage({ id, tab, action }: { id: string; tab: string; actio
       {tab === "resumen" && <Summary ov={ov} onChange={load} />}
       {tab === "evolucion" && <Evolution person={p} />}
       {tab === "historia" && <Records personId={id} onChange={load} startNew={action === "nuevo"} />}
-      {tab === "recetas" && <Prescriptions personId={id} onChange={load} startNew={action === "nueva"} />}
-      {tab === "pastillas" && <Pills personId={id} onChange={load} onOpenRecetas={() => go(`/p/${id}/recetas/nueva`)} />}
+      {tab === "recetas" && <Prescriptions key={action ?? ""} personId={id} onChange={load} startNew={action === "nueva" ? "receta" : action === "venta-libre" ? "venta_libre" : undefined} />}
+      {tab === "pastillas" && <Pills personId={id} onChange={load} onOpenRecetas={() => go(`/p/${id}/recetas/nueva`)} onOpenOTC={() => go(`/p/${id}/recetas/venta-libre`)} />}
       {tab === "documentos" && <Documents personId={id} onChange={load} />}
       {tab === "metricas" && <Metrics person={p} />}
       {tab === "datos" && <PersonForm person={p} onSaved={() => { load(); go(`/p/${id}`); }} onCancel={() => go(`/p/${id}`)} />}
@@ -79,6 +79,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
         <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
         <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
         <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>📝 Cargar receta</button>
+        <button onClick={() => go(`/p/${p.id}/recetas/venta-libre`)}>🛒 Venta libre</button>
         <button onClick={() => go(`/p/${p.id}/pastillas`)}>💊 Control de pastillas</button>
         <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
       </div>
@@ -117,7 +118,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
             <dt>Grupo sanguíneo</dt><dd>{p.blood_type ? <b>{p.blood_type}</b> : <a href={`#/p/${p.id}/datos`}>Completar</a>}</dd>
             <dt>Condiciones</dt><dd>{p.conditions?.length ? p.conditions.join(", ") : "—"}</dd>
             <dt>Medicación</dt><dd>{p.medications?.length ? p.medications.map((m) => <div key={m.name}><b>{m.name}</b> {m.dose}{m.notes && <span className="muted"> · {m.notes}</span>}</div>) : "—"}</dd>
-            <dt>Recetas</dt><dd>{ov.prescriptions.length ? ov.prescriptions.map((x) => <div key={x.id}><b>{rxName(x)}</b> {x.dose}{x.alarms.length > 0 && <span className="muted"> · ⏰ {x.alarms.join(", ")}</span>}<span className="muted small"> · hasta {fmtDate(x.valid_to)}</span></div>) : <a href={`#/p/${p.id}/recetas/nueva`}>Cargar</a>}</dd>
+            <dt>Recetas</dt><dd>{ov.prescriptions.length ? ov.prescriptions.map((x) => <div key={x.id}><b>{rxName(x)}</b> {x.dose}{x.alarms.length > 0 && <span className="muted"> · ⏰ {x.alarms.join(", ")}</span>}<span className="muted small"> · {isOTC(x) ? "venta libre" : `hasta ${fmtDate(x.valid_to)}`}{!isOTC(x) && !x.picked_up && " · sin retirar"}</span></div>) : <a href={`#/p/${p.id}/recetas/nueva`}>Cargar</a>}</dd>
             <dt>Altura</dt><dd>{p.height_cm ? `${p.height_cm} cm` : "—"}</dd>
             <dt>DNI</dt><dd>{p.document_id || "—"}</dd>
             <dt>Emergencias</dt><dd>{p.contacts?.length ? p.contacts.map((c) => <div key={c.name}>{c.name} {c.relation && <span className="muted">({c.relation})</span>} {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}</div>) : "—"}</dd>

@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/facundogirardi/health-hub/internal/model"
 )
@@ -163,7 +162,7 @@ func (m *Memory) CreateSession(_ context.Context, s model.Session) error {
 	m.d.Sessions[s.ID] = s
 	// limpieza oportunista de sesiones vencidas
 	for k, x := range m.d.Sessions {
-		if time.Now().After(x.ExpiresAt) {
+		if s.CreatedAt.After(x.ExpiresAt) { // con el reloj de la app (en los tests, simulado)
 			delete(m.d.Sessions, k)
 		}
 	}
@@ -330,7 +329,7 @@ func (m *Memory) ListPrescriptions(_ context.Context, personID string) ([]model.
 	var out []model.Prescription
 	for _, x := range m.d.Rx {
 		if x.PersonID == personID {
-			x.Alarms, x.Weekdays, x.DocumentIDs = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs)
+			x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups)
 			out = append(out, x)
 		}
 	}
@@ -345,7 +344,7 @@ func (m *Memory) GetPrescription(_ context.Context, id string) (model.Prescripti
 	if !ok {
 		return x, ErrNotFound
 	}
-	x.Alarms, x.Weekdays, x.DocumentIDs = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs)
+	x.Alarms, x.Weekdays, x.DocumentIDs, x.Pickups = slices.Clone(x.Alarms), slices.Clone(x.Weekdays), slices.Clone(x.DocumentIDs), slices.Clone(x.Pickups)
 	return x, nil
 }
 

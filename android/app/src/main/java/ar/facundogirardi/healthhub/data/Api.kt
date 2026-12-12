@@ -160,6 +160,18 @@ class Api(context: Context) {
         send(Request.Builder().url(url("/api/persons/$pid/prescriptions/$id")).delete().build())
     }
 
+    /** Marca la receta como retirada (o el de venta libre como comprado): queda en el historial y suma al stock. */
+    suspend fun addPickup(pid: String, id: String, input: PickupInput): Prescription {
+        val rb = out.encodeToString(PickupInput.serializer(), input).toRequestBody(JSON)
+        val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/pickups")).post(rb).build()
+        return json.decodeFromString(Prescription.serializer(), send(req))
+    }
+
+    suspend fun deletePickup(pid: String, id: String, pickupId: String): Prescription {
+        val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/pickups/$pickupId")).delete().build()
+        return json.decodeFromString(Prescription.serializer(), send(req))
+    }
+
     /** Carga un control: valores de métricas de un día (peso, presión, glucemia…). */
     suspend fun addMetrics(pid: String, date: String, values: Map<String, Double>) {
         val body = buildJsonObject {

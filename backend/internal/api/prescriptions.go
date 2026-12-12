@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/facundogirardi/health-hub/internal/model"
@@ -40,6 +41,9 @@ type prescriptionInput struct {
 	PillsPerDay    *float64 `json:"pills_per_day"`
 	StockAlertDays *int     `json:"stock_alert_days"`
 	StockCounted   bool     `json:"stock_counted"` // "las acabo de contar": reinicia el conteo aunque la cantidad sea la misma
+	// Punteros: si no vienen (apps viejas) se mantiene lo que había.
+	Kind      *string `json:"kind"`
+	Suspended *bool   `json:"suspended"`
 }
 
 func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *model.Prescription) error {
@@ -47,11 +51,37 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 	if x.Medication == "" && x.Drug == "" {
 		return errors.New("cargá el medicamento o la droga")
 	}
-	if !validDate(in.ValidFrom) || !validDate(in.ValidTo) {
-		return errors.New("fechas de vigencia inválidas")
+	kind := x.Kind
+	if in.Kind != nil {
+		kind = *in.Kind
 	}
-	if in.ValidTo < in.ValidFrom {
-		return errors.New("la vigencia «hasta» no puede ser anterior a «desde»")
+	switch kind {
+	case "", model.KindRx:
+		kind = model.KindRx
+	case model.KindOTC:
+	default:
+		return errors.New("tipo inválido: receta o venta_libre")
+	}
+	x.Kind = kind
+	if in.Suspended != nil {
+		x.Suspended = *in.Suspended
+	}
+	if kind == model.KindOTC {
+		// Venta libre: sin vigencia obligatoria ni aviso para pedir receta.
+		if (in.ValidFrom != "" && !validDate(in.ValidFrom)) || (in.ValidTo != "" && !validDate(in.ValidTo)) {
+			return errors.New("fechas inválidas")
+		}
+		if in.ValidFrom != "" && in.ValidTo != "" && in.ValidTo < in.ValidFrom {
+			return errors.New("la fecha «hasta» no puede ser anterior a «desde»")
+		}
+		in.RemindDays, in.RemindRef, in.Chronic = 0, "hasta", false
+	} else {
+		if !validDate(in.ValidFrom) || !validDate(in.ValidTo) {
+			return errors.New("fechas de vigencia inválidas")
+		}
+		if in.ValidTo < in.ValidFrom {
+			return errors.New("la vigencia «hasta» no puede ser anterior a «desde»")
+		}
 	}
 	if in.RemindDays < 0 || in.RemindDays > 120 {
 		return errors.New("el aviso tiene que ser entre 0 y 120 días antes")
@@ -130,16 +160,21 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 // decorate calcula el estado de la receta y la fecha del aviso para pedir otra.
 func (s *Server) decorate(x *model.Prescription) {
 	today := s.now().In(argentina).Format("2006-01-02")
+	if x.Kind == "" {
+		x.Kind = model.KindRx
+	}
 	switch {
-	case today < x.ValidFrom:
+	case x.Suspended:
+		x.Status = "suspendida"
+	case x.ValidFrom != "" && today < x.ValidFrom:
 		x.Status = "futura"
-	case today > x.ValidTo:
+	case x.ValidTo != "" && today > x.ValidTo:
 		x.Status = "vencida"
 	default:
 		x.Status = "vigente"
 	}
 	x.RemindOn, x.RemindDue = "", false
-	if x.RemindDays > 0 {
+	if x.RemindDays > 0 && x.Kind == model.KindRx && !x.Suspended {
 		ref := x.ValidTo
 		if x.RemindRef == "desde" {
 			ref = x.ValidFrom
@@ -158,6 +193,20 @@ func (s *Server) decorate(x *model.Prescription) {
 	}
 	if x.DocumentIDs == nil {
 		x.DocumentIDs = []string{}
+	}
+	if x.Pickups == nil {
+		x.Pickups = []model.Pickup{}
+	}
+	// El historial, del más reciente al más viejo.
+	slices.SortStableFunc(x.Pickups, func(a, b model.Pickup) int {
+		if a.Date != b.Date {
+			return strings.Compare(b.Date, a.Date)
+		}
+		return b.CreatedAt.Compare(a.CreatedAt)
+	})
+	x.PickedUp, x.LastPickup = len(x.Pickups) > 0, ""
+	if x.PickedUp {
+		x.LastPickup = x.Pickups[0].Date
 	}
 }
 
@@ -345,6 +394,94 @@ func stock(x *model.Prescription, today string) {
 	if x.RunsOutOn != "" && x.StockAlertDays > 0 {
 		on, _ := time.Parse("2006-01-02", x.RunsOutOn)
 		x.StockAlertOn = on.AddDate(0, 0, -x.StockAlertDays).Format("2006-01-02")
-		x.StockDue = today >= x.StockAlertOn && x.Status != "vencida"
+		x.StockDue = today >= x.StockAlertOn && x.Status != "vencida" && x.Status != "suspendida"
 	}
+}
+
+type pickupInput struct {
+	Date     string  `json:"date"`
+	Pharmacy string  `json:"pharmacy"`
+	Quantity string  `json:"quantity"`
+	Pills    float64 `json:"pills"`
+	Price    float64 `json:"price"`
+	Notes    string  `json:"notes"`
+}
+
+// addPickup registra que se retiró la receta de la farmacia (o que se compró el medicamento de
+// venta libre). Las pastillas que trae se suman al stock de hoy.
+func (s *Server) addPickup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.person(w, r)
+	if !ok {
+		return
+	}
+	x, ok := s.prescription(w, r, p)
+	if !ok {
+		return
+	}
+	var in pickupInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	today := s.now().In(argentina).Format("2006-01-02")
+	if in.Date == "" {
+		in.Date = today
+	}
+	switch {
+	case !validDate(in.Date) || in.Date > today:
+		writeErr(w, 400, "fecha inválida: no puede ser posterior a hoy")
+		return
+	case in.Pills < 0 || in.Pills > 10000:
+		writeErr(w, 400, "las pastillas tienen que ser entre 0 y 10000")
+		return
+	case in.Price < 0 || in.Price > 1e9:
+		writeErr(w, 400, "precio inválido")
+		return
+	case len(x.Pickups) >= 300:
+		writeErr(w, 400, "llegaste al máximo de 300 retiros para este medicamento")
+		return
+	}
+	if in.Pills > 0 {
+		s.decorate(&x) // calcula cuántas quedan hoy
+		base := x.PillsStock
+		if x.PillsPerDay > 0 && x.StockDate != "" {
+			base = x.PillsLeft
+		}
+		x.PillsStock, x.StockDate = math.Round((base+in.Pills)*100)/100, today
+	}
+	x.Pickups = append(x.Pickups, model.Pickup{
+		ID: store.NewID(), Date: in.Date, Pharmacy: clip(in.Pharmacy, 120), Quantity: clip(in.Quantity, 60),
+		Pills: in.Pills, Price: in.Price, Notes: clip(in.Notes, 1000), By: userFrom(r).Username, CreatedAt: s.now().UTC(),
+	})
+	if err := s.store.UpdatePrescription(r.Context(), x); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, "receta.retiro", p.ID+"/"+x.ID)
+	s.decorate(&x)
+	writeJSON(w, 201, x)
+}
+
+// deletePickup borra un retiro del historial (no cambia el stock: se corrige aparte).
+func (s *Server) deletePickup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.person(w, r)
+	if !ok {
+		return
+	}
+	x, ok := s.prescription(w, r, p)
+	if !ok {
+		return
+	}
+	i := slices.IndexFunc(x.Pickups, func(k model.Pickup) bool { return k.ID == r.PathValue("kid") })
+	if i < 0 {
+		writeErr(w, 404, "retiro inexistente")
+		return
+	}
+	x.Pickups = slices.Delete(x.Pickups, i, i+1)
+	if err := s.store.UpdatePrescription(r.Context(), x); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, "receta.retiro.baja", p.ID+"/"+x.ID)
+	s.decorate(&x)
+	writeJSON(w, 200, x)
 }

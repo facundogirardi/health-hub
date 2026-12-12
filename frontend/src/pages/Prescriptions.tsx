@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, CATEGORY_LABELS, fmtDate, fmtNum, today } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
-import type { Doc, Prescription } from "../types";
+import type { Doc, Pickup, Prescription } from "../types";
 import { DocViewer } from "./Documents";
 import { DateInput } from "../components/DateInput";
 
-type Draft = Omit<Prescription, "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due"> & { id?: string; pills_left?: number };
+type Computed = "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due" | "pickups" | "picked_up" | "last_pickup";
+type Draft = Omit<Prescription, Computed> & { id?: string; pills_left?: number };
+export type Kind = Prescription["kind"];
 
 export const WEEKDAYS: [number, string][] = [[1, "Lu"], [2, "Ma"], [3, "Mi"], [4, "Ju"], [5, "Vi"], [6, "Sá"], [7, "Do"]];
 
@@ -18,49 +20,73 @@ const addDays = (iso: string, n: number) => {
 
 export const daysUntil = (iso: string) => Math.round((new Date(iso + "T12:00:00").getTime() - new Date(today() + "T12:00:00").getTime()) / 86400000);
 
-// En Argentina una receta común vale 30 días desde la fecha de emisión.
-const blank = (): Draft => ({
+export const isOTC = (x: Pick<Prescription, "kind">) => x.kind === "venta_libre";
+/** Se está tomando: ni vencida ni suspendida. */
+export const isActive = (x: Pick<Prescription, "status">) => x.status !== "vencida" && x.status !== "suspendida";
+
+// En Argentina una receta común vale 30 días desde la fecha de emisión. Los de venta libre no vencen.
+const blank = (kind: Kind = "receta"): Draft => ({
+  kind, suspended: false,
   medication: "", drug: "", presentation: "", dose: "", instructions: "", quantity: "", professional: "",
-  valid_from: today(), valid_to: addDays(today(), 29), chronic: false, alarms: [], weekdays: [],
-  remind_days: 7, remind_ref: "hasta", notes: "", document_ids: [],
+  valid_from: kind === "receta" ? today() : "", valid_to: kind === "receta" ? addDays(today(), 29) : "", chronic: false, alarms: [], weekdays: [],
+  remind_days: kind === "receta" ? 7 : 0, remind_ref: "hasta", notes: "", document_ids: [],
   pills_stock: 0, pills_per_day: 0, stock_alert_days: 5,
 });
 
 // Lo que acepta la API al crear o modificar (rechaza campos desconocidos como status o person_id).
-const INPUT_KEYS = ["medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
+const INPUT_KEYS = ["kind", "suspended", "medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
 export const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
 
 const pills = (n: number) => `${fmtNum(n, 1)} pastilla${n === 1 ? "" : "s"}`;
+/** "comp. 50 mg x 30" → 30: el tamaño de la caja, para sugerir cuántas se compraron. */
+export const boxSize = (x: Pick<Prescription, "presentation">) => Number(/x\s*(\d+)/i.exec(x.presentation)?.[1] ?? 0);
+export const tracked = (x: Prescription) => x.pills_per_day > 0 && !!x.stock_date;
+const money = (n: number) => `$ ${fmtNum(n, 2)}`;
 
 /** Texto del stock de pastillas: cuántas quedan y cuándo se terminan (aparte del aviso de receta). */
 export function stockText(x: Prescription) {
-  if (!x.runs_out_on || x.status === "vencida") return "";
+  if (!x.runs_out_on || !isActive(x)) return "";
   const n = daysUntil(x.runs_out_on);
-  if (n <= 0) return `Se terminaron las pastillas (${fmtDate(x.runs_out_on)}). Cargá las que compraste.`;
+  const buy = isOTC(x) ? "Comprá más." : "Retirá más en la farmacia (o pedí la receta).";
+  if (n <= 0) return `Se terminaron las pastillas (${fmtDate(x.runs_out_on)}). ${buy}`;
   const when = `se terminan el ${fmtDate(x.runs_out_on)} (en ${n} día${n === 1 ? "" : "s"})`;
-  return x.stock_due ? `Quedan ${pills(x.pills_left)}: ${when}. Comprá más.` : `Quedan ${pills(x.pills_left)}, ${when}`;
+  return x.stock_due ? `Quedan ${pills(x.pills_left)}: ${when}. ${buy}` : `Quedan ${pills(x.pills_left)}, ${when}`;
 }
 
 export const rxName = (x: Pick<Prescription, "medication" | "drug">) => x.medication || x.drug;
 
 /** Texto corto del aviso para pedir otra receta. */
 export function remindText(x: Prescription) {
-  if (!x.remind_on || x.status === "vencida") return "";
+  if (!x.remind_on || !isActive(x)) return "";
   const n = daysUntil(x.remind_on);
   if (x.remind_due) return x.remind_ref === "desde" ? `Pedí la receta: empieza a valer el ${fmtDate(x.valid_from)}` : `Pedí otra receta: vence el ${fmtDate(x.valid_to)}`;
   return `Aviso para pedir otra receta el ${fmtDate(x.remind_on)}${n <= 30 ? ` (en ${n} día${n === 1 ? "" : "s"})` : ""}`;
 }
 
+/** Texto del retiro: si la receta ya se retiró de la farmacia (o cuándo se compró el de venta libre). */
+export function pickupText(x: Prescription) {
+  const last = x.pickups[0];
+  if (isOTC(x)) return last ? `Última compra el ${fmtDate(last.date)}${last.pharmacy ? ` en ${last.pharmacy}` : ""}` : "";
+  if (last) return `Retirada el ${fmtDate(last.date)}${last.pharmacy ? ` en ${last.pharmacy}` : ""}${x.pickups.length > 1 ? ` (${x.pickups.length} retiros)` : ""}`;
+  return isActive(x) ? "Todavía no la retiraste de la farmacia" : "";
+}
+
 const STATUS: Record<Prescription["status"], [string, string]> = {
-  vigente: ["Vigente", "var(--ok)"], futura: ["Todavía no vigente", "var(--warn)"], vencida: ["Vencida", "var(--text-secondary)"],
+  vigente: ["Vigente", "var(--ok)"], futura: ["Todavía no vigente", "var(--warn)"], vencida: ["Vencida", "var(--text-secondary)"], suspendida: ["Suspendida", "var(--text-secondary)"],
 };
 
-export function Prescriptions({ personId, onChange, startNew }: { personId: string; onChange: () => void; startNew?: boolean }) {
+type PickupRow = Pickup & { rx: Prescription };
+
+export function Prescriptions({ personId, onChange, startNew }: { personId: string; onChange: () => void; startNew?: Kind }) {
   const { toast } = useApp();
   const [list, setList] = useState<Prescription[] | null>(null);
   const [docs, setDocs] = useState<Doc[]>([]);
-  const [edit, setEdit] = useState<Draft | null>(startNew ? blank() : null);
+  const [edit, setEdit] = useState<Draft | null>(startNew ? blank(startNew) : null);
   const [showOld, setShowOld] = useState(false);
+  const [showSuspended, setShowSuspended] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [pickup, setPickup] = useState<Prescription | null>(null);
   const [view, setView] = useState<Doc | null>(null);
 
   const load = useCallback(async () => {
@@ -69,21 +95,20 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     setDocs(d);
   }, [personId]);
   useEffect(() => { load(); }, [load]);
+  const changed = () => { load(); onChange(); };
 
   const remove = async (x: Prescription) => {
-    if (!confirm(`¿Borrar la receta de ${rxName(x)}?`)) return;
+    if (!confirm(`¿Borrar ${isOTC(x) ? "" : "la receta de "}${rxName(x)}? También se borra su historial de retiros.`)) return;
     await api.del(`/api/persons/${personId}/prescriptions/${x.id}`);
-    toast("Receta borrada");
-    load();
-    onChange();
+    toast(isOTC(x) ? "Medicamento borrado" : "Receta borrada");
+    changed();
   };
 
   // Renovar: copia la receta con la vigencia siguiente (mismo largo, empezando el día después).
   const renew = (x: Prescription) => {
-    const { id: _id, person_id: _p, created_at: _c, status: _s, remind_on: _r, remind_due: _d, stock_date: _sd, runs_out_on: _ro, stock_alert_on: _sa, stock_due: _du, ...rest } = x;
     const len = daysUntil(x.valid_to) - daysUntil(x.valid_from);
     const from = x.valid_to < today() ? today() : addDays(x.valid_to, 1);
-    setEdit({ ...rest, valid_from: from, valid_to: addDays(from, len), document_ids: [] });
+    setEdit({ ...(toInput(x) as Draft), pills_left: x.pills_left, valid_from: from, valid_to: addDays(from, len), document_ids: [], suspended: false });
   };
 
   // Compró otra caja: se carga cuántas hay ahora y desde hoy se descuentan las tomas.
@@ -94,41 +119,77 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     if (!Number.isFinite(n) || n < 0) return toast("Cantidad inválida");
     await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, stock_counted: true, pills_per_day: x.pills_per_day || Math.max(1, x.alarms.length), stock_alert_days: x.stock_alert_days || 5 });
     toast("Stock actualizado");
-    load();
-    onChange();
+    changed();
   };
 
+  // Suspender: deja de tomarla (sin alarmas ni avisos), sin borrar el historial.
+  const suspend = async (x: Prescription) => {
+    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), suspended: !x.suspended });
+    toast(x.suspended ? "Reanudada: vuelven las alarmas y los avisos" : "Suspendida: sin alarmas ni avisos");
+    changed();
+  };
+
+  const removePickup = async (x: Prescription, k: Pickup) => {
+    if (!confirm(`¿Borrar el ${isOTC(x) ? "registro de compra" : "retiro"} del ${fmtDate(k.date)}? El stock no cambia: si hace falta, corregilo aparte.`)) return;
+    await api.del(`/api/persons/${personId}/prescriptions/${x.id}/pickups/${k.id}`);
+    toast("Borrado del historial");
+    changed();
+  };
+
+  const toggleOpen = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
   if (!list) return <div className="center"><div className="spinner" /></div>;
-  const current = list.filter((x) => x.status !== "vencida").sort((a, b) => Number(b.stock_due || b.remind_due) - Number(a.stock_due || a.remind_due) || a.valid_to.localeCompare(b.valid_to));
+  const current = list.filter(isActive).sort((a, b) => Number(b.stock_due || b.remind_due) - Number(a.stock_due || a.remind_due) || (a.valid_to || "9").localeCompare(b.valid_to || "9"));
+  const suspended = list.filter((x) => x.status === "suspendida");
   const old = list.filter((x) => x.status === "vencida");
   const docById = new Map(docs.map((d) => [d.id, d]));
+  const history: PickupRow[] = list.flatMap((rx) => rx.pickups.map((k) => ({ ...k, rx }))).sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+  const pharmacies = [...new Set(history.map((k) => k.pharmacy).filter(Boolean))];
+  const yearAgo = addDays(today(), -365);
+  const spent = history.filter((k) => k.date >= yearAgo).reduce((a, k) => a + (k.price || 0), 0);
 
   const card = (x: Prescription) => {
-    const [label, color] = STATUS[x.status];
+    const otc = isOTC(x);
+    const [label, color] = otc && x.status !== "suspendida" ? ["Venta libre", "var(--brand)"] : STATUS[x.status];
     const rt = remindText(x);
     const st = stockText(x);
+    const pt = pickupText(x);
     return (
       <li key={x.id} className="rx" style={x.remind_due || x.stock_due ? { borderColor: "var(--warn)" } : {}}>
         <div>
           <div className="spread" style={{ alignItems: "baseline" }}>
-            <h3>{rxName(x)}{x.medication && x.drug && <span className="muted" style={{ fontWeight: 400 }}> · {x.drug}</span>}</h3>
+            <h3>{otc ? "🛒 " : ""}{rxName(x)}{x.medication && x.drug && <span className="muted" style={{ fontWeight: 400 }}> · {x.drug}</span>}</h3>
             <span className="chip" style={{ color, borderColor: color }}>{label}{x.chronic && " · crónica"}</span>
           </div>
           <div className="small muted">{[x.presentation, x.dose, x.quantity && `Cantidad: ${x.quantity}`, x.professional].filter(Boolean).join(" · ")}</div>
           {x.instructions && <div className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}><b>Cómo tomarla:</b> {x.instructions}</div>}
-          <div className="small" style={{ marginTop: 6 }}><b>Vigencia:</b> {fmtDate(x.valid_from)} al {fmtDate(x.valid_to)}</div>
+          {!otc && <div className="small" style={{ marginTop: 6 }}><b>Vigencia:</b> {fmtDate(x.valid_from)} al {fmtDate(x.valid_to)}</div>}
+          {pt && <div className="small" style={{ marginTop: 4, color: x.picked_up ? "var(--ok)" : "var(--text-secondary)" }}>{x.picked_up ? (otc ? "🛒" : "✔") : "⏳"} {pt}</div>}
           {rt && <div className="small" style={{ marginTop: 4, color: x.remind_due ? "var(--warn)" : undefined, fontWeight: x.remind_due ? 600 : 400 }}>🔔 {rt}</div>}
           {st && <div className="small" style={{ marginTop: 4, color: x.stock_due ? "var(--danger)" : undefined, fontWeight: x.stock_due ? 600 : 400 }}>💊 {st}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
             {x.alarms.map((a) => <span className="chip" key={a}>⏰ {a}</span>)}
             {x.alarms.length > 0 && x.weekdays.length > 0 && <span className="chip">{WEEKDAYS.filter(([d]) => x.weekdays.includes(d)).map(([, l]) => l).join(" ")}</span>}
             {x.document_ids.map((id) => docById.get(id)).filter(Boolean).map((d) => <button key={d!.id} className="chip" onClick={() => setView(d!)}>📎 {d!.filename}</button>)}
+            {x.pickups.length > 0 && <button className="chip" onClick={() => toggleOpen(x.id)}>🧾 Historial ({x.pickups.length}) {open.has(x.id) ? "▾" : "▸"}</button>}
           </div>
+          {open.has(x.id) && (
+            <ul className="pickups small">
+              {x.pickups.map((k) => (
+                <li key={k.id}>
+                  <span><b>{fmtDate(k.date)}</b> {[k.pharmacy, k.quantity, k.pills > 0 && `+${pills(k.pills)}`, k.price > 0 && money(k.price), k.notes].filter(Boolean).join(" · ")}<span className="muted"> · {k.by}</span></span>
+                  <button className="ghost" onClick={() => removePickup(x, k)} aria-label="Borrar del historial">✕</button>
+                </li>
+              ))}
+            </ul>
+          )}
           {x.notes && <div className="small muted" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{x.notes}</div>}
         </div>
-        <div className="row" style={{ alignItems: "flex-start" }}>
-          {x.status !== "vencida" && <button className="ghost" onClick={() => restock(x)} title="Cargar cuántas pastillas tenés ahora">📦 Stock</button>}
-          <button className="ghost" onClick={() => renew(x)} title="Cargar la receta siguiente">↻ Renovar</button>
+        <div className="row" style={{ alignItems: "flex-start", flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {x.status !== "vencida" && <button className={x.picked_up || otc ? "" : "primary"} onClick={() => setPickup(x)} title={otc ? "Registrar una compra" : "Marcar que retiraste la receta de la farmacia"}>{otc ? "🛒 Compré" : "✔ Retirada"}</button>}
+          {isActive(x) && <button className="ghost" onClick={() => restock(x)} title="Cargar cuántas pastillas tenés ahora">📦 Stock</button>}
+          {!otc && <button className="ghost" onClick={() => renew(x)} title="Cargar la receta siguiente">↻ Renovar</button>}
+          {x.status !== "vencida" && <button className="ghost" onClick={() => suspend(x)} title={x.suspended ? "Volver a tomarla" : "Dejé de tomarla: sin alarmas ni avisos"}>{x.suspended ? "▶ Reanudar" : "⏸ Suspender"}</button>}
           <button className="ghost" onClick={() => setEdit({ ...x })} aria-label="Editar">✎</button>
           <button className="ghost danger" onClick={() => remove(x)} aria-label="Borrar">🗑</button>
         </div>
@@ -140,20 +201,115 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     <div className="stack">
       <div className="spread">
         <p className="muted small" style={{ margin: 0, maxWidth: 620 }}>
-          Cargá las recetas a mano: medicamento, droga, cómo tomarla y la vigencia. Las alarmas de toma y los avisos para pedir otra receta suenan en la app Android.
+          Cargá las recetas a mano (medicamento, cómo tomarla y la vigencia) y los medicamentos de venta libre que tomás seguido. Marcá cuándo retirás o comprás: queda el historial y se suman al stock. Las alarmas y avisos suenan en la app Android.
         </p>
-        <button className="primary" onClick={() => setEdit(blank())}>＋ Nueva receta</button>
+        <div className="row">
+          <button onClick={() => setEdit(blank("venta_libre"))}>＋ Venta libre</button>
+          <button className="primary" onClick={() => setEdit(blank())}>＋ Nueva receta</button>
+        </div>
       </div>
-      {current.length === 0 ? <div className="card empty">No hay recetas vigentes.</div> : <ul className="timeline">{current.map(card)}</ul>}
+      {current.length === 0 ? <div className="card empty">No hay recetas vigentes ni medicamentos de venta libre.</div> : <ul className="timeline">{current.map(card)}</ul>}
+      {suspended.length > 0 && (
+        <div>
+          <button className="ghost" onClick={() => setShowSuspended(!showSuspended)}>{showSuspended ? "▾" : "▸"} Suspendidas ({suspended.length})</button>
+          {showSuspended && <ul className="timeline" style={{ marginTop: 10, opacity: 0.85 }}>{suspended.map(card)}</ul>}
+        </div>
+      )}
       {old.length > 0 && (
         <div>
           <button className="ghost" onClick={() => setShowOld(!showOld)}>{showOld ? "▾" : "▸"} Vencidas ({old.length})</button>
           {showOld && <ul className="timeline" style={{ marginTop: 10, opacity: 0.85 }}>{old.map(card)}</ul>}
         </div>
       )}
-      {edit && <PrescriptionEditor personId={personId} draft={edit} docs={docs} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); onChange(); }} />}
+      {history.length > 0 && (
+        <div className="card">
+          <div className="spread">
+            <h2 style={{ margin: 0 }}>🧾 Historial de retiros y compras</h2>
+            <button className="ghost" onClick={() => setShowHistory(!showHistory)}>{showHistory ? "Ocultar" : `Ver (${history.length})`}</button>
+          </div>
+          {spent > 0 && <div className="muted small" style={{ marginTop: 4 }}>Gastado en los últimos 12 meses: <b>{money(spent)}</b></div>}
+          {showHistory && (
+            <div className="table-wrap" style={{ marginTop: 10 }}>
+              <table>
+                <thead><tr><th>Fecha</th><th>Medicamento</th><th>Farmacia</th><th>Cantidad</th><th>Pastillas</th><th>Precio</th><th>Cargó</th></tr></thead>
+                <tbody>
+                  {history.map((k) => (
+                    <tr key={k.id}>
+                      <td>{fmtDate(k.date)}</td>
+                      <td>{rxName(k.rx)} <span className="muted small">{isOTC(k.rx) ? "venta libre" : "receta"}</span></td>
+                      <td>{k.pharmacy || "—"}</td>
+                      <td>{k.quantity || "—"}</td>
+                      <td>{k.pills > 0 ? `+${fmtNum(k.pills, 1)}` : "—"}</td>
+                      <td>{k.price > 0 ? money(k.price) : "—"}</td>
+                      <td className="muted">{k.by}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+      {edit && <PrescriptionEditor personId={personId} draft={edit} docs={docs} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); changed(); }} />}
+      {pickup && <PickupDialog personId={personId} x={pickup} pharmacies={pharmacies} onClose={() => setPickup(null)} onDone={() => { setPickup(null); changed(); }} />}
       {view && <DocViewer personId={personId} doc={view} onClose={() => setView(null)} />}
     </div>
+  );
+}
+
+/** Retiro de la farmacia (receta) o compra (venta libre): queda en el historial y suma al stock. */
+export function PickupDialog({ personId, x, pharmacies = [], onClose, onDone }: { personId: string; x: Prescription; pharmacies?: string[]; onClose: () => void; onDone: () => void }) {
+  const { toast } = useApp();
+  const otc = isOTC(x);
+  const has = tracked(x);
+  const [date, setDate] = useState(today());
+  const [pharmacy, setPharmacy] = useState(x.pickups[0]?.pharmacy ?? "");
+  const [quantity, setQuantity] = useState(otc ? "1 caja" : x.quantity);
+  const [pillsN, setPillsN] = useState(boxSize(x) ? String(boxSize(x)) : "");
+  const [price, setPrice] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = Number(pillsN.trim().replace(",", ".")) || 0;
+  const pr = Number(price.trim().replace(/\./g, "").replace(",", ".")) || 0;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (n < 0) return setError("Cantidad de pastillas inválida");
+    setBusy(true);
+    try {
+      await api.post(`/api/persons/${personId}/prescriptions/${x.id}/pickups`, { date, pharmacy, quantity, pills: n, price: pr, notes });
+      toast(otc ? "Compra registrada" : "Receta marcada como retirada");
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo guardar");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`${otc ? "Compré" : "Retiré"} ${rxName(x)}`} onClose={onClose}>
+      <form onSubmit={save} className="stack">
+        <div className="form">
+          <label>{otc ? "Fecha de compra" : "Fecha de retiro"}<DateInput value={date} max={today()} onChange={setDate} required /></label>
+          <label>Farmacia<input value={pharmacy} onChange={(e) => setPharmacy(e.target.value)} list="pharmacies" placeholder="Ej.: Farmacia del centro" /></label>
+          <label>Cantidad<input value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="Ej.: 2 cajas" /></label>
+          <label>Pastillas a sumar al stock<input inputMode="decimal" value={pillsN} onChange={(e) => setPillsN(e.target.value)} placeholder="0 = no tocar el stock" autoFocus /></label>
+          <label>Precio (opcional)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="$" /></label>
+          <label>Notas<input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={otc ? "" : "Ej.: faltó una caja, volver el lunes"} /></label>
+        </div>
+        <datalist id="pharmacies">{pharmacies.map((p) => <option key={p} value={p} />)}</datalist>
+        {n > 0 && (
+          <div className="notice small">
+            {has ? <>Tenés {fmtNum(x.pills_left, 1)} + {fmtNum(n, 1)} = <b>{fmtNum(x.pills_left + n, 1)}</b> pastillas{x.pills_per_day > 0 && <> (unos {Math.floor((x.pills_left + n) / x.pills_per_day)} días de toma)</>}.</>
+              : <>Se cargan <b>{fmtNum(x.pills_stock + n, 1)}</b> pastillas. Para saber cuándo se terminan, indicá cuántas tomás por día en <i>📦 Stock</i> o en Pastillas.</>}
+          </div>
+        )}
+        {error && <div className="error" role="alert">{error}</div>}
+        <div className="row"><button className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button><button type="button" onClick={onClose}>Cancelar</button></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -192,7 +348,12 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   // Stock: se muestra lo que queda hoy; si se cambia, el servidor toma la cantidad como contada hoy.
   const [count, setCount] = useState(draft.pills_left !== undefined && draft.pills_per_day > 0 ? fmtNum(draft.pills_left, 1) : f.pills_stock ? String(f.pills_stock) : "");
   const [counted, setCounted] = useState(false);
-  const remindOn = f.remind_days > 0 ? addDays(f.remind_ref === "desde" ? f.valid_from : f.valid_to, -f.remind_days) : "";
+  const otc = f.kind === "venta_libre";
+  const remindOn = !otc && f.remind_days > 0 ? addDays(f.remind_ref === "desde" ? f.valid_from : f.valid_to, -f.remind_days) : "";
+  // Cambiar el tipo: la venta libre no tiene vigencia ni aviso de receta.
+  const setKind = (k: Kind) => setF((x) => k === "venta_libre"
+    ? { ...x, kind: k, valid_from: "", valid_to: "", remind_days: 0, chronic: false }
+    : { ...x, kind: k, valid_from: x.valid_from || today(), valid_to: x.valid_to || addDays(today(), 29), remind_days: x.remind_days || 7 });
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,14 +374,14 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
       for (const file of files) {
         const fd = new FormData();
         fd.append("file", file);
-        fd.append("date", f.valid_from);
+        fd.append("date", f.valid_from || today());
         fd.append("category", "receta");
-        fd.append("description", `Receta de ${rxName(f)}`);
+        fd.append("description", `${otc ? "Envase o ticket" : "Receta"} de ${rxName(f)}`);
         const d = await api.post<Doc>(`/api/persons/${personId}/documents`, fd);
         ids.push(d.id);
       }
       if (files.length) await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...payload, document_ids: ids });
-      toast("Receta guardada");
+      toast(otc ? "Medicamento guardado" : "Receta guardada");
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Error");
@@ -232,19 +393,26 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   const recetas = docs.filter((d) => d.category === "receta" || f.document_ids.includes(d.id));
 
   return (
-    <Modal title={f.id ? "Editar receta" : "Nueva receta"} onClose={onClose}>
+    <Modal title={otc ? (f.id ? "Editar medicamento de venta libre" : "Nuevo medicamento de venta libre") : f.id ? "Editar receta" : "Nueva receta"} onClose={onClose}>
       <form onSubmit={save} className="stack">
+        <div className="row small" role="radiogroup" aria-label="Tipo">
+          <button type="button" className={"chip" + (!otc ? " on" : "")} onClick={() => setKind("receta")} aria-pressed={!otc}>📝 Con receta</button>
+          <button type="button" className={"chip" + (otc ? " on" : "")} onClick={() => setKind("venta_libre")} aria-pressed={otc}>🛒 Venta libre</button>
+          {otc && <span className="muted">Sin vigencia: se controla el stock y te avisa cuándo comprar.</span>}
+        </div>
         <div className="form">
-          <label>Medicamento (nombre comercial)<input value={f.medication} onChange={(e) => set("medication", e.target.value)} placeholder="Ej.: Losacor" autoFocus /></label>
-          <label>Droga / principio activo<input value={f.drug} onChange={(e) => set("drug", e.target.value)} placeholder="Ej.: Losartán" /></label>
-          <label>Presentación<input value={f.presentation} onChange={(e) => set("presentation", e.target.value)} placeholder="Ej.: comprimidos 50 mg x 30" /></label>
+          <label>Medicamento (nombre comercial)<input value={f.medication} onChange={(e) => set("medication", e.target.value)} placeholder={otc ? "Ej.: Aspirinetas" : "Ej.: Losacor"} autoFocus /></label>
+          <label>Droga / principio activo<input value={f.drug} onChange={(e) => set("drug", e.target.value)} placeholder={otc ? "Ej.: Ácido acetilsalicílico" : "Ej.: Losartán"} /></label>
+          <label>Presentación<input value={f.presentation} onChange={(e) => set("presentation", e.target.value)} placeholder={otc ? "Ej.: comprimidos 100 mg x 28" : "Ej.: comprimidos 50 mg x 30"} /></label>
           <label>Dosis<input value={f.dose} onChange={(e) => set("dose", e.target.value)} placeholder="Ej.: 1 comprimido" /></label>
-          <label className="full">Cómo tomarla<textarea rows={2} value={f.instructions} onChange={(e) => set("instructions", e.target.value)} placeholder="Ej.: cada 12 horas, con comida, durante 30 días" /></label>
-          <label>Cantidad recetada<input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} placeholder="Ej.: 2 cajas" /></label>
-          <label>Médico/a<input value={f.professional} onChange={(e) => set("professional", e.target.value)} /></label>
-          <label>Vigencia desde *<DateInput value={f.valid_from} onChange={(v) => set("valid_from", v)} required /></label>
-          <label>Vigencia hasta *<DateInput value={f.valid_to} min={f.valid_from} onChange={(v) => set("valid_to", v)} required /></label>
-          <label className="check full"><input type="checkbox" checked={f.chronic} onChange={(e) => set("chronic", e.target.checked)} /> Tratamiento prolongado (hay que renovar la receta)</label>
+          <label className="full">Cómo tomarla<textarea rows={2} value={f.instructions} onChange={(e) => set("instructions", e.target.value)} placeholder={otc ? "Ej.: una por día con el almuerzo" : "Ej.: cada 12 horas, con comida, durante 30 días"} /></label>
+          {!otc && <>
+            <label>Cantidad recetada<input value={f.quantity} onChange={(e) => set("quantity", e.target.value)} placeholder="Ej.: 2 cajas" /></label>
+            <label>Médico/a<input value={f.professional} onChange={(e) => set("professional", e.target.value)} /></label>
+            <label>Vigencia desde *<DateInput value={f.valid_from} onChange={(v) => set("valid_from", v)} required /></label>
+            <label>Vigencia hasta *<DateInput value={f.valid_to} min={f.valid_from} onChange={(v) => set("valid_to", v)} required /></label>
+            <label className="check full"><input type="checkbox" checked={f.chronic} onChange={(e) => set("chronic", e.target.checked)} /> Tratamiento prolongado (hay que renovar la receta)</label>
+          </>}
         </div>
 
         <fieldset className="box">
@@ -272,25 +440,27 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
               <span className="muted">{f.weekdays.length === 0 ? "todos los días" : ""}</span>
             </div>
           )}
-          <div className="muted small">Suenan mientras la receta está vigente, en los teléfonos con la app.</div>
+          <div className="muted small">{otc ? "Suenan los días elegidos hasta que la suspendas" : "Suenan mientras la receta está vigente"}, en los teléfonos con la app.</div>
         </fieldset>
 
-        <fieldset className="box">
-          <legend>🔔 Aviso para pedir otra receta</legend>
-          <div className="row small">
-            Avisarme
-            <input type="number" min={0} max={120} value={f.remind_days} onChange={(e) => set("remind_days", Number(e.target.value))} style={{ width: 72 }} aria-label="Días antes" />
-            días antes de
-            <select value={f.remind_ref} onChange={(e) => set("remind_ref", e.target.value as Draft["remind_ref"])} style={{ width: "auto" }} aria-label="Fecha de referencia">
-              <option value="hasta">que venza (vigencia hasta)</option>
-              <option value="desde">que empiece (vigencia desde)</option>
-            </select>
-          </div>
-          <div className="muted small">{remindOn ? `El aviso llega el ${fmtDate(remindOn)}.` : "Con 0 días no hay aviso."}</div>
-        </fieldset>
+        {!otc && (
+          <fieldset className="box">
+            <legend>🔔 Aviso para pedir otra receta</legend>
+            <div className="row small">
+              Avisarme
+              <input type="number" min={0} max={120} value={f.remind_days} onChange={(e) => set("remind_days", Number(e.target.value))} style={{ width: 72 }} aria-label="Días antes" />
+              días antes de
+              <select value={f.remind_ref} onChange={(e) => set("remind_ref", e.target.value as Draft["remind_ref"])} style={{ width: "auto" }} aria-label="Fecha de referencia">
+                <option value="hasta">que venza (vigencia hasta)</option>
+                <option value="desde">que empiece (vigencia desde)</option>
+              </select>
+            </div>
+            <div className="muted small">{remindOn ? `El aviso llega el ${fmtDate(remindOn)}.` : "Con 0 días no hay aviso."}</div>
+          </fieldset>
+        )}
 
         <fieldset className="box">
-          <legend>💊 Stock de pastillas</legend>
+          <legend>💊 Stock de pastillas{otc ? " y aviso para comprar" : ""}</legend>
           <div className="row small">
             Tengo
             <input inputMode="decimal" value={count} onChange={(e) => { setCount(e.target.value); setCounted(true); }} style={{ width: 80 }} aria-label="Pastillas que quedan" placeholder="30" />
@@ -303,11 +473,13 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
             <input type="number" min={0} max={120} value={f.stock_alert_days} onChange={(e) => set("stock_alert_days", Number(e.target.value))} style={{ width: 72 }} aria-label="Días antes de quedarme sin pastillas" />
             días antes de quedarme sin pastillas
           </div>
-          <div className="muted small">Es un aviso aparte del de pedir receta. Con los días de toma elegidos arriba se descuentan solo esos días. Cuando compres, actualizá la cantidad.</div>
+          <div className="muted small">{otc
+            ? "Ese día te llega el aviso para comprar más. Cuando compres, tocá «🛒 Compré» y se suman al stock."
+            : "Es un aviso aparte del de pedir receta. Con los días de toma elegidos arriba se descuentan solo esos días. Cuando retires, tocá «✔ Retirada» y se suman al stock."}</div>
         </fieldset>
 
         <label>Notas<textarea rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></label>
-        {recetas.length > 0 && (
+        {!otc && recetas.length > 0 && (
           <div>
             <div className="small muted" style={{ marginBottom: 6 }}>Adjuntar la receta escaneada</div>
             <div className="chips">
@@ -319,7 +491,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
             </div>
           </div>
         )}
-        <label>Subir foto o PDF de la receta
+        <label>{otc ? "Subir foto del envase o del ticket (opcional)" : "Subir foto o PDF de la receta"}
           <input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
         </label>
         {error && <div className="error" role="alert">{error}</div>}

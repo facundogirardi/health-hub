@@ -293,7 +293,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	o.Prescriptions = []model.Prescription{}
 	for _, x := range rxs {
-		if x.Status != "vencida" {
+		if x.Status != "vencida" && x.Status != "suspendida" {
 			o.Prescriptions = append(o.Prescriptions, x)
 		}
 	}

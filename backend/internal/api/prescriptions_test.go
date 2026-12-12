@@ -143,3 +143,84 @@ func TestStockPastillas(t *testing.T) {
 	admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "pills_stock": -1}, 400)
 	admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "stock_alert_days": 500}, 400)
 }
+
+func TestRetirosYVentaLibre(t *testing.T) {
+	ts, s := newServer(t)
+	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return day }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	// Receta sin retirar; 10 pastillas, 1 por día.
+	rx := admin.do("POST", base, map[string]any{"drug": "Losartán", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "remind_days": 5, "pills_stock": 10, "pills_per_day": 1}, 201)
+	if rx["kind"] != "receta" || rx["picked_up"] != false || len(rx["pickups"].([]any)) != 0 {
+		t.Fatalf("receta nueva: %v", rx)
+	}
+	id := rx["id"].(string)
+	// Se retira con 30 pastillas: se suman a las que quedan hoy.
+	k := admin.do("POST", base+"/"+id+"/pickups", map[string]any{"pharmacy": "Farmacia Central", "quantity": "1 caja", "pills": 30, "price": 15000}, 201)
+	if k["picked_up"] != true || k["last_pickup"] != "2026-12-10" || k["pills_left"] != 40.0 || k["stock_date"] != "2026-12-10" {
+		t.Errorf("retiro: %v", k)
+	}
+	ks := k["pickups"].([]any)
+	if len(ks) != 1 || ks[0].(map[string]any)["pharmacy"] != "Farmacia Central" || ks[0].(map[string]any)["by"] != "admin" {
+		t.Errorf("historial: %v", ks)
+	}
+	// Retiro anterior sin pastillas: el historial queda ordenado del más reciente al más viejo.
+	k = admin.do("POST", base+"/"+id+"/pickups", map[string]any{"date": "2026-12-02"}, 201)
+	if ks = k["pickups"].([]any); len(ks) != 2 || ks[0].(map[string]any)["date"] != "2026-12-10" || k["pills_left"] != 40.0 {
+		t.Errorf("segundo retiro: %v", k)
+	}
+	// Editar la receta no borra el historial.
+	upd := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Losartán 50", "valid_from": "2026-12-01", "valid_to": "2026-12-30"}, 200)
+	if len(upd["pickups"].([]any)) != 2 {
+		t.Errorf("la edición borró los retiros: %v", upd)
+	}
+	admin.do("POST", base+"/"+id+"/pickups", map[string]any{"date": "2026-12-11"}, 400) // futura
+	admin.do("POST", base+"/"+id+"/pickups", map[string]any{"pills": -1}, 400)
+	admin.do("POST", base+"/"+id+"/pickups", map[string]any{"farmacia": "x"}, 400) // campo desconocido
+	kid := ks[1].(map[string]any)["id"].(string)
+	del := admin.do("DELETE", base+"/"+id+"/pickups/"+kid, nil, 200)
+	if len(del["pickups"].([]any)) != 1 {
+		t.Errorf("borrar retiro: %v", del)
+	}
+	admin.do("DELETE", base+"/"+id+"/pickups/"+kid, nil, 404)
+
+	// Venta libre: sin vigencia ni aviso de receta, con stock y aviso para comprar.
+	otc := admin.do("POST", base, map[string]any{"kind": "venta_libre", "medication": "Aspirinetas", "dose": "1 comprimido",
+		"remind_days": 10, "pills_stock": 6, "pills_per_day": 1, "stock_alert_days": 3}, 201)
+	if otc["kind"] != "venta_libre" || otc["status"] != "vigente" || otc["remind_on"] != "" || otc["remind_days"] != 0.0 ||
+		otc["runs_out_on"] != "2026-12-17" || otc["stock_alert_on"] != "2026-12-14" {
+		t.Fatalf("venta libre: %v", otc)
+	}
+	day = day.AddDate(0, 0, 4)
+	admin = login(t, ts.URL, "admin", "Raiz-segura-123")
+	oid := otc["id"].(string)
+	var got map[string]any
+	for _, x := range admin.list(base) {
+		if m := x.(map[string]any); m["id"] == oid {
+			got = m
+		}
+	}
+	if got["stock_due"] != true || got["pills_left"] != 2.0 {
+		t.Errorf("aviso para comprar: %v", got)
+	}
+	// Una app vieja (sin "kind") no la convierte en receta.
+	old := admin.do("PUT", base+"/"+oid, map[string]any{"medication": "Aspirinetas", "valid_from": "", "valid_to": ""}, 200)
+	if old["kind"] != "venta_libre" {
+		t.Errorf("la app vieja cambió el tipo: %v", old)
+	}
+	// Suspendida: sin avisos y fuera del resumen.
+	sus := admin.do("PUT", base+"/"+oid, map[string]any{"medication": "Aspirinetas", "suspended": true, "pills_per_day": 1, "stock_alert_days": 3}, 200)
+	if sus["status"] != "suspendida" || sus["stock_due"] != false {
+		t.Errorf("suspendida: %v", sus)
+	}
+	ov := admin.do("GET", "/api/persons/"+p["id"].(string)+"/overview", nil, 200)
+	if n := len(ov["prescriptions"].([]any)); n != 1 {
+		t.Errorf("el resumen no muestra las suspendidas: %d", n)
+	}
+	admin.do("POST", base, map[string]any{"kind": "homeopatia", "drug": "x"}, 400)
+	admin.do("POST", base, map[string]any{"drug": "x"}, 400) // receta sin vigencia
+	admin.do("POST", base, map[string]any{"kind": "venta_libre", "drug": "x", "valid_from": "2026-12-10", "valid_to": "2026-12-01"}, 400)
+}

@@ -149,12 +149,13 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
                 }
                 val rxs = o.prescriptions.orEmpty()
                 if (rxs.isNotEmpty()) item {
-                    Section("Recetas") {
+                    Section("Recetas y venta libre") {
                         rxs.forEach { x ->
-                            Text(x.name + if (x.dose.isNotBlank()) " — ${x.dose}" else "", fontWeight = FontWeight.Medium)
+                            Text((if (x.isOtc) "🛒 " else "") + x.name + if (x.dose.isNotBlank()) " — ${x.dose}" else "", fontWeight = FontWeight.Medium)
                             val line = listOfNotNull(
                                 if (x.alarms.isNotEmpty()) "⏰ " + x.alarms.joinToString(", ") else null,
-                                "hasta " + fmtDate(x.validTo),
+                                if (x.isOtc) "venta libre" else "hasta " + fmtDate(x.validTo),
+                                if (!x.isOtc && !x.pickedUp) "sin retirar" else null,
                             ).joinToString(" · ")
                             Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (x.stockDue) Text("💊 " + stockText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)

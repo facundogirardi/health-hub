@@ -71,7 +71,7 @@ export interface Prescription {
   notes: string;
   document_ids: string[];
   created_at: string;
-  status: "futura" | "vigente" | "vencida";
+  status: "futura" | "vigente" | "vencida" | "suspendida";
   remind_on: string;
   remind_due: boolean;
   pills_stock: number;
@@ -82,6 +82,26 @@ export interface Prescription {
   runs_out_on: string;
   stock_alert_on: string;
   stock_due: boolean;
+  /** receta o venta libre (aspirinetas, ibuprofeno…): sin vigencia ni aviso de receta, con stock. */
+  kind: "receta" | "venta_libre";
+  /** Ya no se toma: sin alarmas ni avisos. */
+  suspended: boolean;
+  pickups: Pickup[];
+  picked_up: boolean;
+  last_pickup: string;
+}
+
+/** Retiro de la farmacia (receta) o compra (venta libre). */
+export interface Pickup {
+  id: string;
+  date: string;
+  pharmacy: string;
+  quantity: string;
+  pills: number;
+  price: number;
+  notes: string;
+  by: string;
+  created_at: string;
 }
 
 export interface Doc {
