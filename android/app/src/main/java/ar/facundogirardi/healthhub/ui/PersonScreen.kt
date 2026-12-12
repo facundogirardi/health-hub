@@ -73,7 +73,7 @@ import ar.facundogirardi.healthhub.data.RECORD_LABELS
 import ar.facundogirardi.healthhub.data.Stat
 import kotlinx.coroutines.launch
 
-private val TABS = listOf("Resumen", "Historia", "Recetas", "Pastillas", "Documentos", "Métricas")
+private val TABS = listOf("Resumen", "Recetas", "Pastillas", "Documentos", "Métricas", "Historia")
 
 @Composable
 fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> Unit) {
@@ -89,11 +89,11 @@ fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> 
             }
             when (tab) {
                 0 -> SummaryTab(api, pid, meta, snack)
-                1 -> RecordsTab(api, pid, snack)
-                2 -> PrescriptionsTab(api, pid, meta, snack)
-                3 -> PillsTab(api, pid, snack)
-                4 -> DocumentsTab(api, pid, meta, snack)
-                else -> MetricsTab(api, pid, meta)
+                1 -> PrescriptionsTab(api, pid, meta, snack)
+                2 -> PillsTab(api, pid, snack)
+                3 -> DocumentsTab(api, pid, meta, snack)
+                4 -> MetricsTab(api, pid, meta)
+                else -> RecordsTab(api, pid, snack)
             }
         }
     }
