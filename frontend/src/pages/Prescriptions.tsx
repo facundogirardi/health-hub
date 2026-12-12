@@ -208,7 +208,17 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
           <button className="primary" onClick={() => setEdit(blank())}>＋ Nueva receta</button>
         </div>
       </div>
-      {current.length === 0 ? <div className="card empty">No hay recetas vigentes ni medicamentos de venta libre.</div> : <ul className="timeline">{current.map(card)}</ul>}
+      {current.length === 0 && <div className="card empty">No hay recetas vigentes ni medicamentos de venta libre.</div>}
+      {([
+        ["⏳ Pendientes de retirar", current.filter((x) => !isOTC(x) && !x.picked_up)],
+        ["✔ Retiradas", current.filter((x) => !isOTC(x) && x.picked_up)],
+        ["🛒 Venta libre", current.filter(isOTC)],
+      ] as [string, Prescription[]][]).filter(([, xs]) => xs.length > 0).map(([title, xs]) => (
+        <div key={title}>
+          <h2 style={{ margin: "0 0 10px" }}>{title} <span className="muted small" style={{ fontWeight: 400 }}>({xs.length})</span></h2>
+          <ul className="timeline">{xs.map(card)}</ul>
+        </div>
+      ))}
       {suspended.length > 0 && (
         <div>
           <button className="ghost" onClick={() => setShowSuspended(!showSuspended)}>{showSuspended ? "▾" : "▸"} Suspendidas ({suspended.length})</button>

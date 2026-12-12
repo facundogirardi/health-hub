@@ -161,8 +161,8 @@ private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit, onPickup: () -
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onPickup) { Text(if (x.isOtc) "🛒 Compré" else "✔ Retiré") }
-                OutlinedButton(onClick = { onEdit(PillMode.CORREGIR) }) { Text("Corregir") }
-                TextButton(onClick = { onEdit(PillMode.CONFIG) }) { Text("⚙") }
+                OutlinedButton(onClick = { onEdit(PillMode.CORREGIR) }) { Text("Modificar") }
+                TextButton(onClick = { onEdit(PillMode.CONFIG) }) { Text("Control") }
             }
         }
     }
@@ -194,7 +194,7 @@ private fun PillDialog(api: Api, pid: String, x: Prescription, mode: PillMode, o
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (mode == PillMode.CORREGIR) "Corregir ${x.name}" else "Control de ${x.name}") },
+        title = { Text(if (mode == PillMode.CORREGIR) "Modificar ${x.name}" else "Control de ${x.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(amount, { amount = it }, label = { Text("¿Cuántas tenés ahora?") }, singleLine = true, keyboardOptions = decimal)

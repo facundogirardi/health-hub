@@ -77,8 +77,8 @@ export function Pills({ personId, onChange, onOpenRecetas, onOpenOTC }: { person
               </div>
               <div className="row">
                 <button className="primary" onClick={() => setPickup(x)}>{otc ? "🛒 Compré" : "✔ Retiré"}</button>
-                <button onClick={() => setEdit({ x, mode: "corregir" })}>✎ Corregir</button>
-                <button className="ghost" onClick={() => setEdit({ x, mode: "config" })} aria-label="Configurar">⚙</button>
+                <button onClick={() => setEdit({ x, mode: "corregir" })}>✎ Modificar</button>
+                <button className="ghost" onClick={() => setEdit({ x, mode: "config" })}>Control</button>
               </div>
             </div>
           );
@@ -141,7 +141,7 @@ function PillDialog({ personId, x, mode, onClose, onDone }: { personId: string; 
     }
   };
 
-  const title = mode === "corregir" ? `Corregir ${rxName(x)}` : `Control de ${rxName(x)}`;
+  const title = mode === "corregir" ? `Modificar ${rxName(x)}` : `Control de ${rxName(x)}`;
   return (
     <Modal title={title} onClose={onClose}>
       <form onSubmit={save} className="stack">
