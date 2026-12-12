@@ -224,7 +224,16 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (current.isEmpty()) item { Empty("No hay recetas vigentes ni medicamentos de venta libre. Cargá uno con el botón de abajo: medicamento, cómo tomarlo, alarmas, stock y avisos.") }
-                    items(current, key = { it.id }) { x -> card(x) }
+                    listOf(
+                        "⏳ Pendientes de retirar" to current.filter { !it.isOtc && !it.pickedUp },
+                        "✔ Retiradas" to current.filter { !it.isOtc && it.pickedUp },
+                        "🛒 Venta libre" to current.filter { it.isOtc },
+                    ).filter { it.second.isNotEmpty() }.forEach { (title, xs) ->
+                        item(key = "sec-$title") {
+                            Text("$title (${xs.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                        }
+                        items(xs, key = { it.id }) { x -> card(x) }
+                    }
                     if (suspended.isNotEmpty()) item {
                         TextButton(onClick = { showSuspended = !showSuspended }) { Text((if (showSuspended) "▾" else "▸") + " Suspendidas (${suspended.size})") }
                     }
