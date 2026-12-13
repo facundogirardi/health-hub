@@ -181,7 +181,9 @@ type Intake struct {
 type Dose struct {
 	Time     string  `json:"time"`
 	Pills    float64 `json:"pills"`
-	Taken    bool    `json:"taken"`
+	Taken    bool    `json:"taken"` // marcada con «Tomé»
+	Auto     bool    `json:"auto"`  // pasó su horario sin marcar: se descontó sola
+	Due      bool    `json:"due"`   // ya llegó su horario
 	IntakeID string  `json:"intake_id"`
 	By       string  `json:"by"`
 }
@@ -218,6 +220,7 @@ type Prescription struct {
 	PillsStock     float64   `json:"pills_stock" firestore:"pills_stock"`
 	PillsPerDay    float64   `json:"pills_per_day" firestore:"pills_per_day"`
 	StockDate      string    `json:"stock_date" firestore:"stock_date"` // AAAA-MM-DD
+	StockAt        time.Time `json:"stock_at" firestore:"stock_at"`     // momento del conteo (vacío en los viejos: fin de StockDate)
 	StockAlertDays int       `json:"stock_alert_days" firestore:"stock_alert_days"`
 	CreatedBy      string    `json:"created_by" firestore:"created_by"`
 	CreatedAt      time.Time `json:"created_at" firestore:"created_at"`

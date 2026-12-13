@@ -172,7 +172,13 @@ class Api(context: Context) {
         return json.decodeFromString(Prescription.serializer(), send(req))
     }
 
-    /** «Tomé»: registra la toma de hoy en ese horario y descuenta sus pastillas del stock. */
+    /** Reinicia los retiros: borra el historial y la receta vuelve a quedar pendiente de retirar. */
+    suspend fun clearPickups(pid: String, id: String): Prescription {
+        val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/pickups")).delete().build()
+        return json.decodeFromString(Prescription.serializer(), send(req))
+    }
+
+    /** «Tomé» antes del horario: registra la toma y descuenta sus pastillas ahora. */
     suspend fun addIntake(pid: String, id: String, time: String): Prescription {
         val body = buildJsonObject { put("time", JsonPrimitive(time)) }.toString().toRequestBody(JSON)
         val req = Request.Builder().url(url("/api/persons/$pid/prescriptions/$id/intakes")).post(body).build()

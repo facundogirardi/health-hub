@@ -96,7 +96,12 @@ export interface Prescription {
 export interface Dose {
   time: string;
   pills: number;
+  /** Marcada con «Tomé». */
   taken: boolean;
+  /** Pasó su horario sin marcar: el sistema la descontó sola. */
+  auto: boolean;
+  /** Ya llegó su horario. */
+  due: boolean;
   intake_id: string;
   by: string;
 }
