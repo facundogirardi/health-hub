@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,8 +43,8 @@ fun rememberTodayDoses(api: Api, pid: String?): Loaded<List<Prescription>> =
     rememberLoad(pid) { if (pid == null) api.allPrescriptions() else api.prescriptions(pid) }
 
 /**
- * Tomas de hoy con un botón «Tomé» por toma: cada toma descuenta sus pastillas del stock.
- * No muestra nada si hoy no hay tomas.
+ * Tomas de hoy con un botón «Tomé» por toma. Las que no se marcan se descuentan solas al llegar
+ * su horario. No muestra nada si hoy no hay tomas.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,7 +57,7 @@ fun TodayDoses(api: Api, data: Loaded<List<Prescription>>, snack: SnackbarHostSt
     var busy by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<Pair<Prescription, Dose>?>(null) }
     val many = rxs.map { it.personId }.distinct().size > 1
-    val pending = rxs.sumOf { x -> x.dosesToday.count { !it.taken } }
+    val pending = rxs.sumOf { x -> x.dosesToday.count { !it.taken && !it.auto } }
 
     fun toggle(x: Prescription, d: Dose) {
         busy = x.id + d.time
@@ -80,6 +81,7 @@ fun TodayDoses(api: Api, data: Loaded<List<Prescription>>, snack: SnackbarHostSt
                 Text("💊 Tomas de hoy", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text(if (pending > 0) "Faltan $pending" else "✔ Todas tomadas", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
+            Text("Si no la marcás, se descuenta sola al llegar el horario.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             rxs.forEachIndexed { i, x ->
                 if (i > 0) HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -93,7 +95,10 @@ fun TodayDoses(api: Api, data: Loaded<List<Prescription>>, snack: SnackbarHostSt
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         x.dosesToday.forEach { d ->
                             val enabled = busy != x.id + d.time
-                            if (d.taken) {
+                            if (d.auto || (d.taken && d.due)) {
+                                // Ya pasó el horario: cuenta como tomada (marcada o automática).
+                                AssistChip(onClick = {}, label = { Text("✔ " + d.time.ifBlank { "Tomada" } + if (d.auto) " · auto" else "", color = TAKEN) })
+                            } else if (d.taken) {
                                 OutlinedButton(onClick = { undo = x to d }, enabled = enabled) {
                                     Text("✔ " + d.time.ifBlank { "Tomada" }, color = TAKEN)
                                 }

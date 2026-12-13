@@ -298,7 +298,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
             title = { Text("📦 Stock de ${x.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("¿Cuántas pastillas tenés ahora? Cada toma se descuenta al tocar «Tomé» en Tomas de hoy.", style = MaterialTheme.typography.bodyMedium)
+                    Text("¿Cuántas pastillas tenés ahora? Desde ahora cada toma se descuenta sola a su horario.", style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(count, { count = it }, label = { Text("Pastillas que tengo") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(perDay, { perDay = it }, label = { Text("Pastillas por día") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
@@ -529,8 +529,35 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    var confirmReset by remember { mutableStateOf(false) }
     val otc = kind == "venta_libre"
     val days = if (otc) 0 else remindDays.trim().toIntOrNull() ?: 0
+
+    // Reiniciar retiros: borra el historial y vuelve a quedar pendiente de retirar (el stock no cambia).
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(if (otc) "¿Reiniciar compras?" else "¿Reiniciar retiros?") },
+            text = { Text("Se borra el historial (${x.pickups.size}) de ${x.name}" + (if (otc) "." else " y vuelve a quedar pendiente de retirar.") + " El stock no cambia.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.clearPickups(pid, x.id)
+                            onSaved(otc)
+                        } catch (e: ApiException) {
+                            if (e.code == 401) onAuthLost() else error = e.message
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Reiniciar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar") } },
+        )
+    }
     val remindOn = if (days > 0) plusDays(if (remindRef == "desde") from else to, -days.toLong()) else ""
 
     AlertDialog(
@@ -630,8 +657,13 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                     )
                     Text("días antes de quedarme sin pastillas")
                 }
-                Text(if (otc) "Ese día te llega el aviso para comprar. Cuando compres, tocá «Compré» y se suman al stock." else "Aviso aparte del de pedir receta. Cuando retires, tocá «Retirada» y se suman al stock.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (otc) "Ese día te llega el aviso para comprar. Cuando compres, tocá «Compré» y se suman al stock." else "Aviso aparte del de pedir receta. Las tomas se descuentan solas a su horario. Cuando retires, tocá «Retirada» y se suman al stock.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notas") }, modifier = Modifier.fillMaxWidth())
+                if (x.id.isNotEmpty() && x.pickups.isNotEmpty()) {
+                    TextButton(enabled = !busy, onClick = { confirmReset = true }) {
+                        Text("↺ Reiniciar ${if (otc) "compras" else "retiros"} (${x.pickups.size})")
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

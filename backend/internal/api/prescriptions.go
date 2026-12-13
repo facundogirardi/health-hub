@@ -129,7 +129,7 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 		}
 		// Cambiar la cantidad es "las conté hoy": desde hoy se descuentan las tomas.
 		if in.StockCounted || *in.PillsStock != x.PillsStock || x.StockDate == "" {
-			x.PillsStock, x.StockDate = *in.PillsStock, s.now().In(argentina).Format("2006-01-02")
+			x.PillsStock, x.StockDate, x.StockAt = *in.PillsStock, s.now().In(argentina).Format("2006-01-02"), s.now().UTC()
 		}
 	}
 	if in.PillsPerDay != nil {
@@ -184,8 +184,8 @@ func (s *Server) decorate(x *model.Prescription) {
 			x.RemindDue = today >= x.RemindOn && today <= x.ValidTo
 		}
 	}
-	stock(x, today)
-	doses(x, today)
+	stock(x, s.now().In(argentina))
+	doses(x, s.now().In(argentina))
 	if x.Intakes == nil {
 		x.Intakes = []model.Intake{}
 	}
@@ -352,10 +352,6 @@ func (s *Server) deletePrescription(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// manualSince es el primer día en que el stock se descuenta con el botón «Tomé». Antes se
-// descontaba solo, cada día de toma; los conteos viejos siguen así hasta ese día.
-var manualSince = "2026-12-12"
-
 // takesOn indica si el día d es día de toma (los días elegidos de la semana, o todos).
 func takesOn(x *model.Prescription, d time.Time) bool {
 	if len(x.Weekdays) == 0 {
@@ -378,84 +374,100 @@ func doseSlots(x *model.Prescription) ([]string, float64) {
 	return slots, x.PillsPerDay / float64(len(slots))
 }
 
-// doses arma las tomas de hoy, marcando las que ya se registraron.
-func doses(x *model.Prescription, today string) {
+// doseAt es el momento de una toma del día d. Sin horario, cuenta desde el principio del día.
+func doseAt(d time.Time, slot string) time.Time {
+	h, m := 0, 0
+	if t, err := time.Parse("15:04", slot); err == nil {
+		h, m = t.Hour(), t.Minute()
+	}
+	return time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, argentina)
+}
+
+// stockFrom es el momento del último conteo: las tomas posteriores se descuentan. Los conteos
+// viejos solo guardaban el día: cuentan desde el final de ese día.
+func stockFrom(x *model.Prescription) (time.Time, bool) {
+	if !x.StockAt.IsZero() {
+		return x.StockAt.In(argentina), true
+	}
+	d, err := time.ParseInLocation("2006-01-02", x.StockDate, argentina)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return d.Add(24*time.Hour - time.Second), true
+}
+
+func marked(x *model.Prescription) map[string]model.Intake {
+	m := map[string]model.Intake{}
+	for _, k := range x.Intakes {
+		m[k.Date+"|"+k.Time] = k
+	}
+	return m
+}
+
+// doses arma las tomas de hoy: las marcadas con «Tomé» y las que ya pasaron sin marcar,
+// que el sistema da por tomadas.
+func doses(x *model.Prescription, now time.Time) {
 	x.DosesToday = []model.Dose{}
-	now, err := time.Parse("2006-01-02", today)
-	if err != nil || x.Status != "vigente" || !takesOn(x, now) {
+	day := now.Format("2006-01-02")
+	d, _ := time.ParseInLocation("2006-01-02", day, argentina)
+	if x.Status != "vigente" || !takesOn(x, d) {
 		return
 	}
 	slots, per := doseSlots(x)
+	m := marked(x)
 	for _, t := range slots {
-		d := model.Dose{Time: t, Pills: math.Round(per*100) / 100}
-		for _, k := range x.Intakes {
-			if k.Date == today && k.Time == t {
-				d.Taken, d.IntakeID, d.By = true, k.ID, k.By
-			}
+		ds := model.Dose{Time: t, Pills: math.Round(per*100) / 100, Due: !doseAt(d, t).After(now)}
+		if k, ok := m[day+"|"+t]; ok {
+			ds.Taken, ds.IntakeID, ds.By = true, k.ID, k.By
+		} else {
+			ds.Auto = ds.Due
 		}
-		x.DosesToday = append(x.DosesToday, d)
+		x.DosesToday = append(x.DosesToday, ds)
 	}
 }
 
-// stock calcula cuántas pastillas quedan hoy y qué día se terminan. Desde manualSince cada
-// toma se descuenta al tocar «Tomé» (PillsStock ya las tiene restadas); antes, se descontaba
-// sola cada día de toma desde el día siguiente a StockDate. La proyección cuenta lo que falta
-// tomar hoy y después PillsPerDay por día de toma.
-func stock(x *model.Prescription, today string) {
+// stock calcula cuántas pastillas quedan ahora y qué día se terminan. Cada toma posterior al
+// último conteo se descuenta sola al llegar su horario, salvo las marcadas con «Tomé», que ya se
+// restaron de PillsStock al marcarlas. La proyección sigue igual hacia adelante.
+func stock(x *model.Prescription, now time.Time) {
 	x.PillsLeft, x.RunsOutOn, x.StockAlertOn, x.StockDue = 0, "", "", false
-	start, err := time.Parse("2006-01-02", x.StockDate)
-	if err != nil || x.PillsPerDay <= 0 {
+	from, ok := stockFrom(x)
+	if !ok || x.PillsPerDay <= 0 {
 		return
 	}
-	now, err := time.Parse("2006-01-02", today)
-	if err != nil {
-		return
-	}
-	cut, _ := time.Parse("2006-01-02", manualSince)
-	takenToday := 0.0
-	for _, k := range x.Intakes {
-		if k.Date == today {
-			takenToday += k.Pills
-		}
-	}
+	slots, per := doseSlots(x)
+	m := marked(x)
 	const eps = 1e-9
-	left, leftToday := x.PillsStock, -1.0
-	if !now.After(start) && start.Before(cut) {
-		leftToday = left
-	}
-	first := start
-	if start.Before(cut) {
-		first = start.AddDate(0, 0, 1)
-	}
+	left, leftNow := x.PillsStock, -1.0
+	first := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, argentina)
+loop:
 	for d, i := first, 0; i < 3660; d, i = d.AddDate(0, 0, 1), i+1 {
-		manual := !d.Before(cut)
-		if manual && d.Equal(now) {
-			leftToday = left
+		if !takesOn(x, d) {
+			continue
 		}
-		need := 0.0
-		if takesOn(x, d) {
-			switch {
-			case !manual || d.After(now):
-				need = x.PillsPerDay
-			case d.Equal(now):
-				need = max(0, x.PillsPerDay-takenToday)
+		for _, t := range slots {
+			at := doseAt(d, t)
+			if !at.After(from) {
+				continue
 			}
-		}
-		if need > 0 {
-			if left+eps < need {
+			if _, done := m[d.Format("2006-01-02")+"|"+t]; done {
+				continue
+			}
+			if leftNow < 0 && at.After(now) {
+				leftNow = left
+			}
+			if left+eps < per {
 				x.RunsOutOn = d.Format("2006-01-02")
-				break
+				break loop
 			}
-			left -= need
-		}
-		if !manual && d.Equal(now) {
-			leftToday = left
+			left -= per
 		}
 	}
-	if leftToday < 0 {
-		leftToday = left
+	if leftNow < 0 {
+		leftNow = left
 	}
-	x.PillsLeft = math.Round(max(0, leftToday)*100) / 100
+	x.PillsLeft = math.Round(max(0, leftNow)*100) / 100
+	today := now.Format("2006-01-02")
 	if x.RunsOutOn != "" && x.StockAlertDays > 0 {
 		on, _ := time.Parse("2006-01-02", x.RunsOutOn)
 		x.StockAlertOn = on.AddDate(0, 0, -x.StockAlertDays).Format("2006-01-02")
@@ -463,11 +475,22 @@ func stock(x *model.Prescription, today string) {
 	}
 }
 
+// rebase pasa lo descontado solo hasta ahora a un conteo nuevo (PillsStock, StockAt = ahora).
+func (s *Server) rebase(x *model.Prescription) {
+	if x.PillsPerDay <= 0 || x.StockDate == "" {
+		return
+	}
+	s.decorate(x)
+	now := s.now()
+	x.PillsStock, x.StockDate, x.StockAt = x.PillsLeft, now.In(argentina).Format("2006-01-02"), now.UTC()
+}
+
 type intakeInput struct {
 	Time string `json:"time"`
 }
 
-// addIntake registra una toma de hoy («Tomé»): descuenta sus pastillas del stock.
+// addIntake registra una toma de hoy con «Tomé» antes de su horario: descuenta sus pastillas
+// ahora (si no se marca, se descuenta sola al llegar el horario).
 func (s *Server) addIntake(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.person(w, r)
 	if !ok {
@@ -490,20 +513,21 @@ func (s *Server) addIntake(w http.ResponseWriter, r *http.Request) {
 	case x.DosesToday[i].Taken:
 		writeErr(w, 409, "esa toma ya está registrada")
 		return
+	case x.DosesToday[i].Auto:
+		writeErr(w, 409, "esa toma ya se descontó sola al llegar su horario")
+		return
 	}
-	today := s.now().In(argentina).Format("2006-01-02")
+	dose := x.DosesToday[i]
+	s.rebase(&x)
 	pills := 0.0
 	if x.PillsPerDay > 0 && x.StockDate != "" {
-		// Un conteo de antes de manualSince pasa a ser el de hoy (con lo que se descontó solo).
-		if x.StockDate < manualSince {
-			x.PillsStock, x.StockDate = x.PillsLeft, today
-		}
-		pills = min(x.DosesToday[i].Pills, x.PillsStock)
+		pills = min(dose.Pills, x.PillsStock)
 		x.PillsStock = math.Round((x.PillsStock-pills)*100) / 100
 	}
-	from := s.now().In(argentina).AddDate(0, 0, -30).Format("2006-01-02")
+	now := s.now()
+	from := now.In(argentina).AddDate(0, 0, -30).Format("2006-01-02")
 	x.Intakes = slices.DeleteFunc(x.Intakes, func(k model.Intake) bool { return k.Date < from })
-	x.Intakes = append(x.Intakes, model.Intake{ID: store.NewID(), Date: today, Time: in.Time, Pills: pills, By: userFrom(r).Username, At: s.now().UTC()})
+	x.Intakes = append(x.Intakes, model.Intake{ID: store.NewID(), Date: now.In(argentina).Format("2006-01-02"), Time: in.Time, Pills: pills, By: userFrom(r).Username, At: now.UTC()})
 	if err := s.store.UpdatePrescription(r.Context(), x); err != nil {
 		s.internal(w, r, err)
 		return
@@ -513,7 +537,8 @@ func (s *Server) addIntake(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, x)
 }
 
-// deleteIntake deshace una toma: sus pastillas vuelven al stock.
+// deleteIntake deshace una toma marcada cuyo horario todavía no llegó: las pastillas vuelven
+// al stock y, si no se vuelve a marcar, se descuenta sola a su horario.
 func (s *Server) deleteIntake(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.person(w, r)
 	if !ok {
@@ -528,8 +553,14 @@ func (s *Server) deleteIntake(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "toma inexistente")
 		return
 	}
+	k := x.Intakes[i]
+	if d, err := time.ParseInLocation("2006-01-02", k.Date, argentina); err != nil || !doseAt(d, k.Time).After(s.now()) {
+		writeErr(w, 409, "ya pasó el horario de esa toma: cuenta como tomada")
+		return
+	}
+	s.rebase(&x)
 	if x.StockDate != "" {
-		x.PillsStock = math.Round((x.PillsStock+x.Intakes[i].Pills)*100) / 100
+		x.PillsStock = math.Round((x.PillsStock+k.Pills)*100) / 100
 	}
 	x.Intakes = slices.Delete(x.Intakes, i, i+1)
 	if err := s.store.UpdatePrescription(r.Context(), x); err != nil {
@@ -537,6 +568,27 @@ func (s *Server) deleteIntake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.toma.baja", p.ID+"/"+x.ID)
+	s.decorate(&x)
+	writeJSON(w, 200, x)
+}
+
+// clearPickups reinicia los retiros: borra el historial y la receta vuelve a quedar pendiente
+// de retirar. El stock no cambia.
+func (s *Server) clearPickups(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.person(w, r)
+	if !ok {
+		return
+	}
+	x, ok := s.prescription(w, r, p)
+	if !ok {
+		return
+	}
+	x.Pickups = []model.Pickup{}
+	if err := s.store.UpdatePrescription(r.Context(), x); err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.audit(r, "receta.retiros.reinicio", p.ID+"/"+x.ID)
 	s.decorate(&x)
 	writeJSON(w, 200, x)
 }
@@ -589,7 +641,7 @@ func (s *Server) addPickup(w http.ResponseWriter, r *http.Request) {
 		if x.PillsPerDay > 0 && x.StockDate != "" {
 			base = x.PillsLeft
 		}
-		x.PillsStock, x.StockDate = math.Round((base+in.Pills)*100)/100, today
+		x.PillsStock, x.StockDate, x.StockAt = math.Round((base+in.Pills)*100)/100, today, s.now().UTC()
 	}
 	x.Pickups = append(x.Pickups, model.Pickup{
 		ID: store.NewID(), Date: in.Date, Pharmacy: clip(in.Pharmacy, 120), Quantity: clip(in.Quantity, 60),

@@ -332,6 +332,22 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF((x) => ({ ...x, [k]: v }));
+  const pickupCount = (draft as Partial<Prescription>).pickups?.length ?? 0;
+
+  // Reiniciar retiros: borra el historial y vuelve a quedar pendiente de retirar (el stock no cambia).
+  const resetPickups = async () => {
+    if (!confirm(`¿Reiniciar los ${pickupCount} ${isOTC(f) ? "registros de compra" : "retiros"} de ${rxName(f as Prescription)}? Se borra el historial y ${isOTC(f) ? "queda sin compras" : "vuelve a quedar pendiente de retirar"}. El stock no cambia.`)) return;
+    setBusy(true);
+    try {
+      await api.del(`/api/persons/${personId}/prescriptions/${f.id}/pickups`);
+      toast(isOTC(f) ? "Compras reiniciadas" : "Retiros reiniciados: pendiente de retirar");
+      onSaved();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo reiniciar");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const setAlarm = (i: number, v: string) => set("alarms", f.alarms.map((a, j) => (j === i ? v : a)));
   const addAlarm = () => set("alarms", [...f.alarms, f.alarms.length ? f.alarms[f.alarms.length - 1] : "08:00"]);
@@ -485,7 +501,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
           </div>
           <div className="muted small">{otc
             ? "Ese día te llega el aviso para comprar más. Cuando compres, tocá «🛒 Compré» y se suman al stock."
-            : "Es un aviso aparte del de pedir receta. Cada toma se descuenta al tocar «Tomé» en Tomas de hoy. Cuando retires, tocá «✔ Retirada» y se suman al stock."}</div>
+            : "Es un aviso aparte del de pedir receta. Cada toma se descuenta sola a su horario (o antes, si la marcás con «Tomé»). Cuando retires, tocá «✔ Retirada» y se suman al stock."}</div>
         </fieldset>
 
         <label>Notas<textarea rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></label>
@@ -505,7 +521,14 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
           <input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
         </label>
         {error && <div className="error" role="alert">{error}</div>}
-        <div className="row"><button className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button><button type="button" onClick={onClose}>Cancelar</button></div>
+        <div className="spread">
+          <div className="row"><button className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button><button type="button" onClick={onClose}>Cancelar</button></div>
+          {f.id && pickupCount > 0 && (
+            <button type="button" className="ghost" disabled={busy} onClick={resetPickups} title="Borra el historial de retiros y la receta vuelve a quedar pendiente de retirar. El stock no cambia.">
+              ↺ Reiniciar {otc ? "compras" : "retiros"} ({pickupCount})
+            </button>
+          )}
+        </div>
       </form>
     </Modal>
   );

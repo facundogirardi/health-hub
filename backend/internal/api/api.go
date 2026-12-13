@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	a("DELETE /api/persons/{pid}/prescriptions/{xid}", s.deletePrescription)
 	a("POST /api/persons/{pid}/prescriptions/{xid}/pickups", s.addPickup)
 	a("DELETE /api/persons/{pid}/prescriptions/{xid}/pickups/{kid}", s.deletePickup)
+	a("DELETE /api/persons/{pid}/prescriptions/{xid}/pickups", s.clearPickups)
 	a("POST /api/persons/{pid}/prescriptions/{xid}/intakes", s.addIntake)
 	a("DELETE /api/persons/{pid}/prescriptions/{xid}/intakes/{iid}", s.deleteIntake)
 

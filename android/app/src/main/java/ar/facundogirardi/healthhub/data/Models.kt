@@ -108,7 +108,12 @@ data class Prescription(
 data class Dose(
     val time: String = "",
     val pills: Double = 0.0,
+    /** Marcada con «Tomé». */
     val taken: Boolean = false,
+    /** Pasó su horario sin marcar: el sistema la descontó sola. */
+    val auto: Boolean = false,
+    /** Ya llegó su horario. */
+    val due: Boolean = false,
     @SerialName("intake_id") val intakeId: String = "",
     val by: String = "",
 )

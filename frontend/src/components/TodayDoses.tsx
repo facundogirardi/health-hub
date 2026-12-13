@@ -7,7 +7,8 @@ import { isOTC, rxName, tracked } from "../pages/Prescriptions";
 type Rx = Prescription & { person_name?: string };
 
 /**
- * Tomas de hoy con un botón «Tomé» por toma: cada toma descuenta sus pastillas del stock.
+ * Tomas de hoy con un botón «Tomé» por toma. Las que no se marcan se descuentan solas al llegar
+ * su horario; las ya pasadas se muestran como hechas.
  * Sin personId muestra las de todas las personas del usuario.
  */
 export function TodayDoses({ personId, onChange }: { personId?: string; onChange?: () => void }) {
@@ -22,7 +23,7 @@ export function TodayDoses({ personId, onChange }: { personId?: string; onChange
   const rxs = (list ?? []).filter((x) => x.doses_today?.length);
   if (!rxs.length) return null;
   const many = new Set(rxs.map((x) => x.person_id)).size > 1;
-  const pending = rxs.reduce((a, x) => a + x.doses_today.filter((d) => !d.taken).length, 0);
+  const pending = rxs.reduce((a, x) => a + x.doses_today.filter((d) => !d.taken && !d.auto).length, 0);
 
   const toggle = async (x: Rx, d: Dose) => {
     if (d.taken && !confirm(`¿Deshacer la toma${d.time ? ` de las ${d.time}` : ""} de ${rxName(x)}? Las pastillas vuelven al stock.`)) return;
@@ -47,6 +48,7 @@ export function TodayDoses({ personId, onChange }: { personId?: string; onChange
         <h2 style={{ margin: 0 }}>💊 Tomas de hoy</h2>
         <span className="muted small">{pending ? `Faltan ${pending}` : "✔ Todas tomadas"}</span>
       </div>
+      <div className="muted small" style={{ marginTop: 4 }}>Si no la marcás, se descuenta sola al llegar el horario.</div>
       <div className="stack" style={{ gap: 12, marginTop: 12 }}>
         {rxs.map((x) => (
           <div key={x.id} className="spread">
@@ -57,7 +59,11 @@ export function TodayDoses({ personId, onChange }: { personId?: string; onChange
               </span>
             </span>
             <span className="row">
-              {x.doses_today.map((d) => (
+              {x.doses_today.map((d) => d.auto || (d.taken && d.due) ? (
+                <span key={d.time} className="chip" style={{ color: "var(--ok)" }} title={d.auto ? "No se marcó: se descontó sola al llegar el horario" : `Tomada${d.by ? ` (marcó ${d.by})` : ""}`}>
+                  ✔ {d.time || "Tomada"}{d.auto && " · auto"}
+                </span>
+              ) : (
                 <button
                   key={d.time}
                   className={d.taken ? "" : "primary"}
