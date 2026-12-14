@@ -112,3 +112,23 @@ fun age(birth: String): Int? = runCatching {
     val b = LocalDate.parse(birth)
     java.time.Period.between(b, LocalDate.now()).years
 }.getOrNull()
+
+/** Cantidad de pastillas con mitades y cuartos: 0,5 → ½, 1,5 → 1½, 0,25 → ¼. */
+fun fmtPills(v: Double): String {
+    val whole = kotlin.math.floor(v + 1e-9).toInt()
+    val frac = when (kotlin.math.round((v - whole) * 100).toInt()) {
+        0 -> ""
+        25 -> "¼"
+        50 -> "½"
+        75 -> "¾"
+        else -> return fmtNum(v, 2)
+    }
+    return if (whole == 0 && frac.isNotEmpty()) frac else "$whole$frac"
+}
+
+/** Cambia las pastillas por día: si tiene horarios con cantidades distintas, se reparten en partes iguales. */
+fun ar.facundogirardi.healthhub.data.Prescription.withPerDay(pd: Double) = when {
+    schedule.isEmpty() -> copy(pillsPerDay = pd)
+    kotlin.math.abs(schedule.sumOf { it.pills } - pd) < 1e-6 -> copy(pillsPerDay = pd)
+    else -> copy(pillsPerDay = pd, schedule = schedule.map { it.copy(pills = pd / schedule.size) })
+}

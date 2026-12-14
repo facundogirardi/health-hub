@@ -64,6 +64,9 @@ export interface Prescription {
   valid_from: string;
   valid_to: string;
   chronic: boolean;
+  /** Horarios de toma con su cantidad (½, 1…) y si suena la alarma. */
+  schedule: ScheduleSlot[];
+  /** Horarios con alarma (salen de schedule). */
   alarms: string[];
   weekdays: number[];
   remind_days: number;
@@ -91,6 +94,12 @@ export interface Prescription {
   last_pickup: string;
   /** Tomas de hoy (vacío si hoy no toca): se marcan con «Tomé» y descuentan del stock. */
   doses_today: Dose[];
+}
+
+export interface ScheduleSlot {
+  time: string;
+  pills: number;
+  alarm: boolean;
 }
 
 export interface Dose {

@@ -98,7 +98,8 @@ object Reminders {
             val who = if (x.personName.isNotBlank()) "${x.personName}: " else ""
             for (t in x.alarms) {
                 val at = nextDose(x, t, now) ?: continue
-                val text = listOf(x.dose, x.instructions).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Hora de tomar ${x.name}" }
+                val qty = x.schedule.firstOrNull { it.time == t }?.pills?.takeIf { it > 0 }?.let { "Tomar " + ar.facundogirardi.healthhub.ui.fmtPills(it) }
+                val text = listOf(qty ?: x.dose, x.instructions).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Hora de tomar ${x.name}" }
                 plan["$KIND_DOSE|${x.id}|$t"] = Planned(millis(at), KIND_DOSE, "💊 $t · $who${x.name}", text)
             }
             // Aviso de stock: aparte del de pedir receta. La clave cambia al reponer (otra fecha de fin).

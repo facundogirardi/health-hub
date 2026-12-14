@@ -94,17 +94,19 @@ fun TodayDoses(api: Api, data: Loaded<List<Prescription>>, snack: SnackbarHostSt
                     if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         x.dosesToday.forEach { d ->
+                            // Cantidad de la toma cuando no es una entera (½, 1½…).
+                            val qty = if (d.pills > 0 && d.pills != 1.0) " · " + fmtPills(d.pills) else ""
                             val enabled = busy != x.id + d.time
                             if (d.auto || (d.taken && d.due)) {
                                 // Ya pasó el horario: cuenta como tomada (marcada o automática).
                                 AssistChip(onClick = {}, label = { Text("✔ " + d.time.ifBlank { "Tomada" } + if (d.auto) " · auto" else "", color = TAKEN) })
                             } else if (d.taken) {
                                 OutlinedButton(onClick = { undo = x to d }, enabled = enabled) {
-                                    Text("✔ " + d.time.ifBlank { "Tomada" }, color = TAKEN)
+                                    Text("✔ " + d.time.ifBlank { "Tomada" } + qty, color = TAKEN)
                                 }
                             } else {
                                 Button(onClick = { toggle(x, d) }, enabled = enabled) {
-                                    Text("Tomé" + if (d.time.isNotBlank()) " ${d.time}" else "")
+                                    Text("Tomé" + (if (d.time.isNotBlank()) " ${d.time}" else "") + qty)
                                 }
                             }
                         }

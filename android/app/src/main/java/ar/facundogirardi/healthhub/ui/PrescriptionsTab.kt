@@ -37,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,6 +68,7 @@ import ar.facundogirardi.healthhub.data.Pickup
 import ar.facundogirardi.healthhub.data.PickupInput
 import ar.facundogirardi.healthhub.data.Prescription
 import ar.facundogirardi.healthhub.data.PrescriptionInput
+import ar.facundogirardi.healthhub.data.ScheduleSlot
 import ar.facundogirardi.healthhub.reminders.Reminders
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -130,7 +130,7 @@ fun pickupText(x: Prescription): String {
 
 fun Prescription.toInput(pillsStock: Double? = this.pillsStock, counted: Boolean = false) = PrescriptionInput(
     medication = medication, drug = drug, presentation = presentation, dose = dose, instructions = instructions, quantity = quantity,
-    professional = professional, validFrom = validFrom, validTo = validTo, chronic = chronic, alarms = alarms, weekdays = weekdays,
+    professional = professional, validFrom = validFrom, validTo = validTo, chronic = chronic, alarms = alarms, schedule = schedule.takeIf { it.isNotEmpty() }, weekdays = weekdays,
     remindDays = remindDays, remindRef = remindRef, notes = notes, documentIds = documentIds,
     pillsStock = pillsStock, pillsPerDay = pillsPerDay, stockAlertDays = stockAlertDays, stockCounted = counted,
     kind = kind, suspended = suspended,
@@ -309,7 +309,7 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                     val pd = num(perDay)?.takeIf { it > 0 } ?: return@TextButton
                     restocking = null
                     act("Stock actualizado") {
-                        api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = x.stockAlertDays.takeIf { it > 0 } ?: 5).toInput(pillsStock = n, counted = true))
+                        api.savePrescription(pid, x.id, x.withPerDay(pd).copy(stockAlertDays = x.stockAlertDays.takeIf { it > 0 } ?: 5).toInput(pillsStock = n, counted = true))
                     }
                 }) { Text("Guardar") }
             },
@@ -370,9 +370,9 @@ private fun RxCard(
             if (rt.isNotBlank()) Text("🔔 $rt", style = MaterialTheme.typography.bodyMedium, fontWeight = if (x.remindDue) FontWeight.Bold else FontWeight.Normal, color = if (x.remindDue) WARN else MaterialTheme.colorScheme.onSurface)
             val st = stockText(x)
             if (st.isNotBlank()) Text("💊 $st", style = MaterialTheme.typography.bodyMedium, fontWeight = if (x.stockDue) FontWeight.Bold else FontWeight.Normal, color = if (x.stockDue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            if (x.alarms.isNotEmpty()) {
+            if (x.schedule.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    x.alarms.forEach { AssistChip(onClick = {}, label = { Text("⏰ $it") }) }
+                    x.schedule.forEach { sl -> AssistChip(onClick = {}, label = { Text((if (sl.alarm) "⏰ " else "🔕 ") + sl.time + if (sl.pills > 0) " · " + fmtPills(sl.pills) else "") }) }
                     if (x.weekdays.isNotEmpty()) AssistChip(onClick = {}, label = { Text(WEEKDAYS.filter { it.first in x.weekdays }.joinToString(" ") { it.second }) })
                 }
             }
@@ -501,6 +501,23 @@ fun DateButton(label: String, value: String, onChange: (String) -> Unit, modifie
 
 private fun hhmm(h: Int, m: Int) = String.format(Locale.ROOT, "%02d:%02d", h, m)
 
+/** Un horario de toma en el editor: hora, cantidad (de a ½) y si suena la alarma. */
+@Composable
+private fun ScheduleRow(sl: ScheduleSlot, onTime: (String) -> Unit, onChange: (ScheduleSlot) -> Unit, onRemove: () -> Unit) {
+    val ctx = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        AssistChip(onClick = {
+            val hm = sl.time.split(":").mapNotNull { it.toIntOrNull() }
+            TimePickerDialog(ctx, { _, h, m -> onTime(hhmm(h, m)) }, hm.getOrNull(0) ?: 8, hm.getOrNull(1) ?: 0, true).show()
+        }, label = { Text(sl.time) })
+        TextButton(onClick = { onChange(sl.copy(pills = maxOf(0.5, sl.pills - 0.5))) }, enabled = sl.pills > 0.5) { Text("−") }
+        Text(fmtPills(sl.pills), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(36.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        TextButton(onClick = { onChange(sl.copy(pills = minOf(10.0, sl.pills + 0.5))) }) { Text("+") }
+        FilterChip(selected = sl.alarm, onClick = { onChange(sl.copy(alarm = !sl.alarm)) }, label = { Text(if (sl.alarm) "⏰" else "🔕") })
+        TextButton(onClick = onRemove) { Text("✕") }
+    }
+}
+
 @Composable
 private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Unit, onSaved: (otc: Boolean) -> Unit) {
     val ctx = LocalContext.current
@@ -517,7 +534,8 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
     var from by remember { mutableStateOf(x.validFrom) }
     var to by remember { mutableStateOf(x.validTo) }
     var chronic by remember { mutableStateOf(x.chronic) }
-    var alarms by remember { mutableStateOf(x.alarms) }
+    var schedule by remember { mutableStateOf(x.schedule.sortedBy { it.time }) }
+    val scheduledPerDay = schedule.sumOf { it.pills }
     var weekdays by remember { mutableStateOf(x.weekdays) }
     var remindDays by remember { mutableStateOf(x.remindDays.toString()) }
     var remindRef by remember { mutableStateOf(x.remindRef.ifBlank { "hasta" }) }
@@ -595,19 +613,27 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                 }
 
                 HorizontalDivider()
-                Text("⏰ Alarmas de toma", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    alarms.forEach { a ->
-                        InputChip(selected = false, onClick = { alarms = alarms - a }, label = { Text("$a  ✕") })
-                    }
-                    if (alarms.size < 12) AssistChip(onClick = {
-                        val last = alarms.lastOrNull()?.split(":")?.mapNotNull { it.toIntOrNull() }
-                        TimePickerDialog(ctx, { _, h, m ->
-                            alarms = (alarms + hhmm(h, m)).distinct().sorted()
-                        }, last?.getOrNull(0) ?: 8, last?.getOrNull(1) ?: 0, true).show()
-                    }, label = { Text("＋ Horario") })
+                Text("⏰ Horarios de toma", style = MaterialTheme.typography.titleSmall)
+                schedule.forEachIndexed { i, sl ->
+                    ScheduleRow(
+                        sl,
+                        onTime = { t -> if (schedule.none { it.time == t }) schedule = schedule.mapIndexed { j, o -> if (j == i) o.copy(time = t) else o }.sortedBy { it.time } },
+                        onChange = { n -> schedule = schedule.mapIndexed { j, o -> if (j == i) n else o } },
+                        onRemove = { schedule = schedule.filterIndexed { j, _ -> j != i } },
+                    )
                 }
-                if (alarms.isNotEmpty()) {
+                if (schedule.size < 12) AssistChip(onClick = {
+                    val last = schedule.lastOrNull()?.time?.split(":")?.mapNotNull { it.toIntOrNull() }
+                    TimePickerDialog(ctx, { _, h, m ->
+                        val t = hhmm(h, m)
+                        if (schedule.none { it.time == t }) schedule = (schedule + ScheduleSlot(t, schedule.lastOrNull()?.pills ?: 1.0, true)).sortedBy { it.time }
+                    }, last?.getOrNull(0) ?: 8, last?.getOrNull(1) ?: 0, true).show()
+                }, label = { Text("＋ Horario") })
+                if (schedule.isNotEmpty()) Text(
+                    "Por día: ${fmtPills(scheduledPerDay)} pastilla${if (scheduledPerDay == 1.0) "" else "s"}. Tocá la cantidad para cambiarla (½, 1, 1½…) y ⏰ / 🔕 para prender o apagar la alarma.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (schedule.isNotEmpty()) {
                     Text("Días (sin marcar ninguno = todos)", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         WEEKDAYS.forEach { (d, l) ->
@@ -647,7 +673,8 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                 Text(if (otc) "💊 Stock y aviso para comprar" else "💊 Stock de pastillas", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(count, { count = it; counted = true }, label = { Text("Tengo") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(perDay, { perDay = it }, label = { Text("Por día") }, placeholder = { Text(maxOf(1, alarms.size).toString()) }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    if (schedule.isEmpty()) OutlinedTextField(perDay, { perDay = it }, label = { Text("Por día") }, placeholder = { Text("1") }, singleLine = true, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    else OutlinedTextField(fmtPills(scheduledPerDay), {}, label = { Text("Por día") }, readOnly = true, enabled = false, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -675,7 +702,13 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                 val sDays = stockDays.trim().toIntOrNull() ?: 0
                 if (sDays > 120) { error = "El aviso de stock puede ser hasta 120 días antes"; return@TextButton }
                 val stockN = num(count) ?: 0.0
-                val pd = num(perDay) ?: if ((counted || x.id.isEmpty()) && stockN > 0) maxOf(1, alarms.size).toDouble() else 0.0
+                val pd = if (schedule.isNotEmpty()) scheduledPerDay else num(perDay) ?: if ((counted || x.id.isEmpty()) && stockN > 0) 1.0 else 0.0
+                // Sin contar las pastillas (y sin conteo anterior) no se lleva el stock.
+                val stockIn = when {
+                    count.isBlank() && x.stockDate.isBlank() -> null
+                    counted || x.id.isEmpty() -> stockN
+                    else -> x.pillsStock
+                }
                 busy = true
                 error = null
                 scope.launch {
@@ -685,9 +718,9 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                             PrescriptionInput(
                                 medication = medication.trim(), drug = drug.trim(), presentation = presentation.trim(), dose = dose.trim(),
                                 instructions = instructions.trim(), quantity = quantity.trim(), professional = professional.trim(),
-                                validFrom = if (otc) "" else from, validTo = if (otc) "" else to, chronic = chronic && !otc, alarms = alarms, weekdays = weekdays,
+                                validFrom = if (otc) "" else from, validTo = if (otc) "" else to, chronic = chronic && !otc, alarms = schedule.filter { it.alarm }.map { it.time }, schedule = schedule, weekdays = weekdays,
                                 remindDays = days, remindRef = remindRef, notes = notes.trim(), documentIds = x.documentIds,
-                                pillsStock = if (counted || x.id.isEmpty()) stockN else x.pillsStock, pillsPerDay = pd, stockAlertDays = sDays, stockCounted = counted,
+                                pillsStock = stockIn, pillsPerDay = pd, stockAlertDays = sDays, stockCounted = counted,
                                 kind = kind, suspended = x.suspended,
                             ),
                         )

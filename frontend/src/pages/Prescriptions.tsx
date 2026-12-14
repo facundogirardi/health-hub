@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, CATEGORY_LABELS, fmtDate, fmtNum, today } from "../api";
+import { api, ApiError, CATEGORY_LABELS, fmtDate, fmtNum, fmtPills, today } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
-import type { Doc, Pickup, Prescription } from "../types";
+import type { Doc, Pickup, Prescription, ScheduleSlot } from "../types";
 import { DocViewer } from "./Documents";
 import { DateInput } from "../components/DateInput";
 
@@ -28,14 +28,23 @@ export const isActive = (x: Pick<Prescription, "status">) => x.status !== "venci
 const blank = (kind: Kind = "receta"): Draft => ({
   kind, suspended: false,
   medication: "", drug: "", presentation: "", dose: "", instructions: "", quantity: "", professional: "",
-  valid_from: kind === "receta" ? today() : "", valid_to: kind === "receta" ? addDays(today(), 29) : "", chronic: false, alarms: [], weekdays: [],
+  valid_from: kind === "receta" ? today() : "", valid_to: kind === "receta" ? addDays(today(), 29) : "", chronic: false, schedule: [], alarms: [], weekdays: [],
   remind_days: kind === "receta" ? 7 : 0, remind_ref: "hasta", notes: "", document_ids: [],
   pills_stock: 0, pills_per_day: 0, stock_alert_days: 5,
 });
 
 // Lo que acepta la API al crear o modificar (rechaza campos desconocidos como status o person_id).
-const INPUT_KEYS = ["kind", "suspended", "medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
+const INPUT_KEYS = ["kind", "suspended", "medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "schedule", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
 export const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
+
+/** Cantidades para elegir en cada toma. */
+const QTYS = [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4];
+const sumPills = (s: ScheduleSlot[]) => Math.round(s.reduce((a, x) => a + x.pills, 0) * 100) / 100;
+/** Cambia las pastillas por día: si tiene horarios con cantidades distintas, se reparten en partes iguales. */
+export const withPerDay = (x: Pick<Prescription, "schedule">, pd: number) => ({
+  pills_per_day: pd,
+  schedule: x.schedule.length && Math.abs(sumPills(x.schedule) - pd) > 1e-6 ? x.schedule.map((s) => ({ ...s, pills: pd / x.schedule.length })) : x.schedule,
+});
 
 const pills = (n: number) => `${fmtNum(n, 1)} pastilla${n === 1 ? "" : "s"}`;
 /** "comp. 50 mg x 30" → 30: el tamaño de la caja, para sugerir cuántas se compraron. */
@@ -117,7 +126,7 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     if (v === null) return;
     const n = Number(v.replace(",", "."));
     if (!Number.isFinite(n) || n < 0) return toast("Cantidad inválida");
-    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, stock_counted: true, pills_per_day: x.pills_per_day || Math.max(1, x.alarms.length), stock_alert_days: x.stock_alert_days || 5 });
+    await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: n, stock_counted: true, ...withPerDay(x, x.pills_per_day || Math.max(1, x.schedule.length)),stock_alert_days: x.stock_alert_days || 5 });
     toast("Stock actualizado");
     changed();
   };
@@ -168,8 +177,8 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
           {rt && <div className="small" style={{ marginTop: 4, color: x.remind_due ? "var(--warn)" : undefined, fontWeight: x.remind_due ? 600 : 400 }}>🔔 {rt}</div>}
           {st && <div className="small" style={{ marginTop: 4, color: x.stock_due ? "var(--danger)" : undefined, fontWeight: x.stock_due ? 600 : 400 }}>💊 {st}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
-            {x.alarms.map((a) => <span className="chip" key={a}>⏰ {a}</span>)}
-            {x.alarms.length > 0 && x.weekdays.length > 0 && <span className="chip">{WEEKDAYS.filter(([d]) => x.weekdays.includes(d)).map(([, l]) => l).join(" ")}</span>}
+            {x.schedule.map((s) => <span className="chip" key={s.time} title={s.alarm ? "Con alarma" : "Sin alarma"}>{s.alarm ? "⏰" : "🔕"} {s.time}{s.pills > 0 && ` · ${fmtPills(s.pills)}`}</span>)}
+            {x.schedule.length > 0 && x.weekdays.length > 0 && <span className="chip">{WEEKDAYS.filter(([d]) => x.weekdays.includes(d)).map(([, l]) => l).join(" ")}</span>}
             {x.document_ids.map((id) => docById.get(id)).filter(Boolean).map((d) => <button key={d!.id} className="chip" onClick={() => setView(d!)}>📎 {d!.filename}</button>)}
             {x.pickups.length > 0 && <button className="chip" onClick={() => toggleOpen(x.id)}>🧾 Historial ({x.pickups.length}) {open.has(x.id) ? "▾" : "▸"}</button>}
           </div>
@@ -327,7 +336,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   const { toast } = useApp();
   const [f, setF] = useState<Draft>(draft);
   const [every, setEvery] = useState("8");
-  const [first, setFirst] = useState(draft.alarms[0] ?? "08:00");
+  const [first, setFirst] = useState(draft.schedule[0]?.time ?? "08:00");
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -349,8 +358,12 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
     }
   };
 
-  const setAlarm = (i: number, v: string) => set("alarms", f.alarms.map((a, j) => (j === i ? v : a)));
-  const addAlarm = () => set("alarms", [...f.alarms, f.alarms.length ? f.alarms[f.alarms.length - 1] : "08:00"]);
+  const setSlot = (i: number, v: Partial<ScheduleSlot>) => set("schedule", f.schedule.map((s, j) => (j === i ? { ...s, ...v } : s)));
+  const addSlot = () => {
+    const last = f.schedule[f.schedule.length - 1];
+    set("schedule", [...f.schedule, { time: last ? last.time : "08:00", pills: last?.pills ?? 1, alarm: true }]);
+  };
+  const perDaySched = sumPills(f.schedule);
   // "Cada N horas desde HH:MM": arma todos los horarios del día.
   const fillEvery = () => {
     const n = Number(every);
@@ -361,7 +374,8 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
       const x = t % 1440;
       out.push(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`);
     }
-    set("alarms", out);
+    const pills = f.schedule[0]?.pills ?? 1;
+    set("schedule", out.map((time) => ({ time, pills, alarm: true })));
   };
   // Sin días elegidos = todos los días (se muestran todos marcados).
   const toggleDay = (d: number) => {
@@ -388,10 +402,14 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
     try {
       const { id, ...body } = f;
       const stockN = Number(count.replace(",", ".")) || 0;
-      const perDay = Number(f.pills_per_day) || (counted && stockN > 0 ? Math.max(1, f.alarms.filter(Boolean).length) : 0);
+      const schedule = f.schedule.filter((s) => s.time).sort((a, b) => a.time.localeCompare(b.time));
+      if (new Set(schedule.map((s) => s.time)).size < schedule.length) throw new ApiError(400, "Hay un horario repetido");
+      const perDay = schedule.length ? sumPills(schedule) : Number(f.pills_per_day) || (counted && stockN > 0 ? 1 : 0);
+      // Sin contar las pastillas (y sin conteo anterior) no se lleva el stock.
+      const noStock = count.trim() === "" && !(draft as Partial<Prescription>).stock_date;
       const payload = {
-        ...toInput(body as Partial<Prescription>), alarms: f.alarms.filter(Boolean), remind_days: Number(f.remind_days) || 0,
-        pills_stock: counted || !id ? stockN : f.pills_stock, stock_counted: counted, pills_per_day: perDay, stock_alert_days: Number(f.stock_alert_days) || 0,
+        ...toInput(body as Partial<Prescription>), schedule, alarms: schedule.filter((s) => s.alarm).map((s) => s.time), remind_days: Number(f.remind_days) || 0,
+        pills_stock: noStock ? undefined : counted || !id ? stockN : f.pills_stock, stock_counted: counted, pills_per_day: perDay, stock_alert_days: Number(f.stock_alert_days) || 0,
       };
       const x = id
         ? await api.put<Prescription>(`/api/persons/${personId}/prescriptions/${id}`, payload)
@@ -442,22 +460,27 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
         </div>
 
         <fieldset className="box">
-          <legend>⏰ Alarmas de toma</legend>
+          <legend>⏰ Horarios de toma</legend>
+          {f.schedule.map((s, i) => (
+            <div key={i} className="row small">
+              <input type="time" value={s.time} onChange={(e) => setSlot(i, { time: e.target.value })} style={{ width: 120 }} aria-label={`Horario ${i + 1}`} />
+              <select value={s.pills} onChange={(e) => setSlot(i, { pills: Number(e.target.value) })} style={{ width: "auto" }} aria-label={`Cantidad de la toma ${i + 1}`}>
+                {(QTYS.includes(s.pills) ? QTYS : [...QTYS, s.pills].sort((a, b) => a - b)).map((q) => <option key={q} value={q}>{fmtPills(q)} {q > 1 ? "pastillas" : "pastilla"}</option>)}
+              </select>
+              <label className="check"><input type="checkbox" checked={s.alarm} onChange={(e) => setSlot(i, { alarm: e.target.checked })} /> ⏰ Alarma</label>
+              <button type="button" className="ghost" onClick={() => set("schedule", f.schedule.filter((_, j) => j !== i))} aria-label="Quitar horario">✕</button>
+            </div>
+          ))}
           <div className="row">
-            {f.alarms.map((a, i) => (
-              <span key={i} className="row" style={{ gap: 2 }}>
-                <input type="time" value={a} onChange={(e) => setAlarm(i, e.target.value)} style={{ width: 120 }} aria-label={`Alarma ${i + 1}`} />
-                <button type="button" className="ghost" onClick={() => set("alarms", f.alarms.filter((_, j) => j !== i))} aria-label="Quitar alarma">✕</button>
-              </span>
-            ))}
-            {f.alarms.length < 12 && <button type="button" onClick={addAlarm}>＋ Horario</button>}
+            {f.schedule.length < 12 && <button type="button" onClick={addSlot}>＋ Horario</button>}
+            {f.schedule.length > 0 && <span className="small">Por día: <b>{fmtPills(perDaySched)}</b> pastilla{perDaySched === 1 ? "" : "s"}</span>}
           </div>
           <div className="row small">
             Cada <input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value)} style={{ width: 56 }} aria-label="Cada cuántas horas" /> horas desde
             <input type="time" value={first} onChange={(e) => setFirst(e.target.value)} style={{ width: 120 }} aria-label="Primera toma" />
             <button type="button" onClick={fillEvery}>Armar horarios</button>
           </div>
-          {f.alarms.length > 0 && (
+          {f.schedule.length > 0 && (
             <div className="row small">
               Días:
               {WEEKDAYS.map(([d, l]) => (
@@ -466,7 +489,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
               <span className="muted">{f.weekdays.length === 0 ? "todos los días" : ""}</span>
             </div>
           )}
-          <div className="muted small">{otc ? "Suenan los días elegidos hasta que la suspendas" : "Suenan mientras la receta está vigente"}, en los teléfonos con la app.</div>
+          <div className="muted small">Elegí cuánto tomás en cada horario (½, 1, 1½…) y si suena la alarma. {otc ? "Las alarmas suenan los días elegidos hasta que la suspendas" : "Las alarmas suenan mientras la receta está vigente"}, en los teléfonos con la app.</div>
         </fieldset>
 
         {!otc && (
@@ -491,8 +514,10 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
             Tengo
             <input inputMode="decimal" value={count} onChange={(e) => { setCount(e.target.value); setCounted(true); }} style={{ width: 80 }} aria-label="Pastillas que quedan" placeholder="30" />
             pastillas y tomo
-            <input inputMode="decimal" value={f.pills_per_day || ""} onChange={(e) => set("pills_per_day", Number(e.target.value.replace(",", ".")) || 0)} style={{ width: 64 }} aria-label="Pastillas por día" placeholder={String(Math.max(1, f.alarms.filter(Boolean).length))} />
-            por día
+            {f.schedule.length
+              ? <b>{fmtPills(perDaySched)}</b>
+              : <input inputMode="decimal" value={f.pills_per_day || ""} onChange={(e) => set("pills_per_day", Number(e.target.value.replace(",", ".")) || 0)} style={{ width: 64 }} aria-label="Pastillas por día" placeholder="1" />}
+            por día{f.schedule.length > 0 && <span className="muted"> (según los horarios)</span>}
           </div>
           <div className="row small">
             Avisarme

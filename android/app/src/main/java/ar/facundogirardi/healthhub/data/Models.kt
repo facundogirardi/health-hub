@@ -70,6 +70,9 @@ data class Prescription(
     @SerialName("valid_from") val validFrom: String = "",
     @SerialName("valid_to") val validTo: String = "",
     val chronic: Boolean = false,
+    /** Horarios de toma con su cantidad (½, 1…) y si suena la alarma. */
+    val schedule: List<ScheduleSlot> = emptyList(),
+    /** Horarios con alarma (salen de schedule). */
     val alarms: List<String> = emptyList(),
     val weekdays: List<Int> = emptyList(),
     @SerialName("remind_days") val remindDays: Int = 0,
@@ -102,6 +105,14 @@ data class Prescription(
     /** Se está tomando: ni vencida ni suspendida. */
     val isActive: Boolean get() = status != "vencida" && status != "suspendida"
 }
+
+/** Horario de toma: cuántas pastillas y si suena la alarma en el teléfono. */
+@Serializable
+data class ScheduleSlot(
+    val time: String = "",
+    val pills: Double = 1.0,
+    val alarm: Boolean = true,
+)
 
 /** Toma de hoy: horario (vacío si no tiene alarmas) y si ya se marcó «Tomé». */
 @Serializable
@@ -156,6 +167,8 @@ data class PrescriptionInput(
     @SerialName("valid_to") val validTo: String,
     val chronic: Boolean,
     val alarms: List<String>,
+    /** null: el servidor conserva los horarios si no cambian las alarmas ni las pastillas por día. */
+    val schedule: List<ScheduleSlot>? = null,
     val weekdays: List<Int>,
     @SerialName("remind_days") val remindDays: Int,
     @SerialName("remind_ref") val remindRef: String,
