@@ -3,7 +3,7 @@ import { api, ApiError, fmtDate, fmtNum } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Prescription } from "../types";
-import { daysUntil, isActive, isOTC, PickupDialog, rxName, toInput, tracked, WEEKDAYS } from "./Prescriptions";
+import { daysUntil, isActive, isOTC, PickupDialog, rxName, toInput, tracked, WEEKDAYS, withPerDay } from "./Prescriptions";
 
 // Control de pastillas: cuántas tengo y cuántas tomo de cada receta vigente y de los medicamentos de
 // venta libre. Los datos viven en la receta (pills_stock, pills_per_day…): el servidor descuenta las
@@ -131,7 +131,7 @@ function PillDialog({ personId, x, mode, onClose, onDone }: { personId: string; 
     if (!(pd > 0)) return setError("Indicá cuántas tomás por día");
     setBusy(true);
     try {
-      await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: total, stock_counted: true, pills_per_day: pd, stock_alert_days: Number.isFinite(ad) ? ad : 5 });
+      await api.put(`/api/persons/${personId}/prescriptions/${x.id}`, { ...toInput(x), pills_stock: total, stock_counted: true, ...withPerDay(x, pd), stock_alert_days: Number.isFinite(ad) ? ad : 5 });
       toast("Control actualizado");
       onDone();
     } catch (err) {

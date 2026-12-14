@@ -219,7 +219,7 @@ private fun PillDialog(api: Api, pid: String, x: Prescription, mode: PillMode, o
                 scope.launch {
                     try {
                         val ad = alertDays.toIntOrNull()?.coerceIn(0, 120) ?: 5
-                        api.savePrescription(pid, x.id, x.copy(pillsPerDay = pd, stockAlertDays = ad).toInput(pillsStock = total, counted = true))
+                        api.savePrescription(pid, x.id, x.withPerDay(pd).copy(stockAlertDays = ad).toInput(pillsStock = total, counted = true))
                         syncReminders(api, ctx)
                         onDone("Control actualizado")
                     } catch (e: ApiException) {

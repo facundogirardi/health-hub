@@ -31,11 +31,14 @@ type prescriptionInput struct {
 	ValidTo      string   `json:"valid_to"`
 	Chronic      bool     `json:"chronic"`
 	Alarms       []string `json:"alarms"`
-	Weekdays     []int    `json:"weekdays"`
-	RemindDays   int      `json:"remind_days"`
-	RemindRef    string   `json:"remind_ref"`
-	Notes        string   `json:"notes"`
-	DocumentIDs  []string `json:"document_ids"`
+	// Horarios con su cantidad y alarma. Puntero: las apps viejas no lo mandan (usan alarms y
+	// pills_per_day repartidas en partes iguales).
+	Schedule    *[]model.ScheduleSlot `json:"schedule"`
+	Weekdays    []int                 `json:"weekdays"`
+	RemindDays  int                   `json:"remind_days"`
+	RemindRef   string                `json:"remind_ref"`
+	Notes       string                `json:"notes"`
+	DocumentIDs []string              `json:"document_ids"`
 	// Punteros: las versiones viejas de la app no los mandan y no tienen que borrar el stock.
 	PillsStock     *float64 `json:"pills_stock"`
 	PillsPerDay    *float64 `json:"pills_per_day"`
@@ -106,6 +109,10 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 		return errors.New("máximo 12 alarmas por día")
 	}
 	slices.Sort(alarms)
+	schedule, err := parseSchedule(in.Schedule)
+	if err != nil {
+		return err
+	}
 	days := []int{}
 	for _, d := range in.Weekdays {
 		if d < 1 || d > 7 {
@@ -122,7 +129,7 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 	x.Presentation, x.Dose, x.Quantity = clip(in.Presentation, 120), clip(in.Dose, 120), clip(in.Quantity, 60)
 	x.Instructions, x.Professional, x.Notes = clip(in.Instructions, 1000), clip(in.Professional, 120), clip(in.Notes, 4000)
 	x.ValidFrom, x.ValidTo, x.Chronic = in.ValidFrom, in.ValidTo, in.Chronic
-	x.Alarms, x.Weekdays, x.RemindDays, x.RemindRef = alarms, days, in.RemindDays, in.RemindRef
+	x.Weekdays, x.RemindDays, x.RemindRef = days, in.RemindDays, in.RemindRef
 	if in.PillsStock != nil {
 		if *in.PillsStock < 0 || *in.PillsStock > 100000 {
 			return errors.New("la cantidad de pastillas tiene que ser entre 0 y 100000")
@@ -137,6 +144,26 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 			return errors.New("las pastillas por día tienen que ser entre 0 y 100")
 		}
 		x.PillsPerDay = *in.PillsPerDay
+	}
+	switch {
+	case schedule != nil:
+		// Con horarios, las alarmas y las pastillas por día salen de ellos.
+		x.Schedule, x.Alarms = schedule, []string{}
+		if len(schedule) > 0 {
+			x.PillsPerDay = 0
+		}
+		for _, sl := range schedule {
+			if sl.Alarm {
+				x.Alarms = append(x.Alarms, sl.Time)
+			}
+			x.PillsPerDay += sl.Pills
+		}
+		x.PillsPerDay = math.Round(x.PillsPerDay*100) / 100
+	case !slices.Equal(alarms, alarmTimes(x.Schedule)) || math.Abs(x.PillsPerDay-sumPills(x.Schedule)) > 1e-6:
+		// App vieja que cambió las alarmas o las pastillas por día: se reparten en partes iguales.
+		x.Schedule, x.Alarms = nil, alarms
+	default:
+		x.Alarms = alarms
 	}
 	if in.StockAlertDays != nil {
 		if *in.StockAlertDays < 0 || *in.StockAlertDays > 120 {
@@ -183,6 +210,9 @@ func (s *Server) decorate(x *model.Prescription) {
 			x.RemindOn = t.AddDate(0, 0, -x.RemindDays).Format("2006-01-02")
 			x.RemindDue = today >= x.RemindOn && today <= x.ValidTo
 		}
+	}
+	if len(x.Schedule) == 0 {
+		x.Schedule = legacySchedule(x)
 	}
 	stock(x, s.now().In(argentina))
 	doses(x, s.now().In(argentina))
@@ -364,14 +394,68 @@ func takesOn(x *model.Prescription, d time.Time) bool {
 	return slices.Contains(x.Weekdays, wd)
 }
 
-// doseSlots son los horarios de toma de un día (uno vacío si no tiene alarmas) y cuántas
-// pastillas descuenta cada uno.
-func doseSlots(x *model.Prescription) ([]string, float64) {
-	slots := x.Alarms
-	if len(slots) == 0 {
-		slots = []string{""}
+// parseSchedule valida los horarios de toma: HH:MM sin repetir, de 0 a 50 pastillas cada uno
+// (en mitades o cuartos: ½, 1, 1½…). nil si no vino (app vieja).
+func parseSchedule(in *[]model.ScheduleSlot) ([]model.ScheduleSlot, error) {
+	if in == nil {
+		return nil, nil
 	}
-	return slots, x.PillsPerDay / float64(len(slots))
+	out := []model.ScheduleSlot{}
+	for _, sl := range *in {
+		if !alarmRE.MatchString(sl.Time) {
+			return nil, errors.New("horario de toma inválido (HH:MM): " + clip(sl.Time, 10))
+		}
+		if sl.Pills < 0 || sl.Pills > 50 || math.IsNaN(sl.Pills) {
+			return nil, errors.New("cada toma tiene que ser entre 0 y 50 pastillas")
+		}
+		if slices.ContainsFunc(out, func(o model.ScheduleSlot) bool { return o.Time == sl.Time }) {
+			return nil, errors.New("el horario " + sl.Time + " está repetido")
+		}
+		sl.Pills = math.Round(sl.Pills*100) / 100
+		out = append(out, sl)
+	}
+	if len(out) > 12 {
+		return nil, errors.New("máximo 12 tomas por día")
+	}
+	slices.SortFunc(out, func(a, b model.ScheduleSlot) int { return strings.Compare(a.Time, b.Time) })
+	return out, nil
+}
+
+func alarmTimes(s []model.ScheduleSlot) []string {
+	out := []string{}
+	for _, sl := range s {
+		if sl.Alarm {
+			out = append(out, sl.Time)
+		}
+	}
+	return out
+}
+
+func sumPills(s []model.ScheduleSlot) float64 {
+	t := 0.0
+	for _, sl := range s {
+		t += sl.Pills
+	}
+	return math.Round(t*100) / 100
+}
+
+// legacySchedule arma los horarios de una receta cargada antes de que existieran: las alarmas,
+// con las pastillas por día repartidas en partes iguales.
+func legacySchedule(x *model.Prescription) []model.ScheduleSlot {
+	out := []model.ScheduleSlot{}
+	for _, a := range x.Alarms {
+		out = append(out, model.ScheduleSlot{Time: a, Pills: x.PillsPerDay / float64(len(x.Alarms)), Alarm: true})
+	}
+	return out
+}
+
+// doseSlots son las tomas de un día con cuántas pastillas descuenta cada una. Sin horarios es
+// una sola toma sin hora con todas las pastillas del día.
+func doseSlots(x *model.Prescription) []model.ScheduleSlot {
+	if len(x.Schedule) > 0 {
+		return x.Schedule
+	}
+	return []model.ScheduleSlot{{Pills: x.PillsPerDay}}
 }
 
 // doseAt es el momento de una toma del día d. Sin horario, cuenta desde el principio del día.
@@ -413,10 +497,10 @@ func doses(x *model.Prescription, now time.Time) {
 	if x.Status != "vigente" || !takesOn(x, d) {
 		return
 	}
-	slots, per := doseSlots(x)
 	m := marked(x)
-	for _, t := range slots {
-		ds := model.Dose{Time: t, Pills: math.Round(per*100) / 100, Due: !doseAt(d, t).After(now)}
+	for _, sl := range doseSlots(x) {
+		t := sl.Time
+		ds := model.Dose{Time: t, Pills: math.Round(sl.Pills*100) / 100, Due: !doseAt(d, t).After(now)}
 		if k, ok := m[day+"|"+t]; ok {
 			ds.Taken, ds.IntakeID, ds.By = true, k.ID, k.By
 		} else {
@@ -435,7 +519,7 @@ func stock(x *model.Prescription, now time.Time) {
 	if !ok || x.PillsPerDay <= 0 {
 		return
 	}
-	slots, per := doseSlots(x)
+	slots := doseSlots(x)
 	m := marked(x)
 	const eps = 1e-9
 	left, leftNow := x.PillsStock, -1.0
@@ -445,7 +529,8 @@ loop:
 		if !takesOn(x, d) {
 			continue
 		}
-		for _, t := range slots {
+		for _, sl := range slots {
+			t, per := sl.Time, sl.Pills
 			at := doseAt(d, t)
 			if !at.After(from) {
 				continue

@@ -302,3 +302,60 @@ func TestTomas(t *testing.T) {
 		t.Errorf("reiniciar retiros: %v", re)
 	}
 }
+
+// Horarios con cantidades distintas (½ a la mañana, 1 a la noche) y alarma solo en uno.
+func TestHorariosMediaYEntera(t *testing.T) {
+	ts, s := newServer(t)
+	day := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC) // 10/12 12:00 en Argentina
+	s.now = func() time.Time { return day }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	rx := admin.do("POST", base, map[string]any{
+		"drug": "Carvedilol", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "pills_stock": 10, "pills_per_day": 99,
+		"schedule": []map[string]any{{"time": "21:00", "pills": 1, "alarm": false}, {"time": "08:00", "pills": 0.5, "alarm": true}},
+	}, 201)
+	if rx["pills_per_day"] != 1.5 {
+		t.Errorf("por día = suma de las tomas: %v", rx["pills_per_day"])
+	}
+	if a := rx["alarms"].([]any); len(a) != 1 || a[0] != "08:00" {
+		t.Errorf("alarmas solo de los horarios con alarma: %v", a)
+	}
+	sc := rx["schedule"].([]any)
+	if len(sc) != 2 || sc[0].(map[string]any)["time"] != "08:00" || sc[0].(map[string]any)["pills"] != 0.5 {
+		t.Errorf("horarios ordenados: %v", sc)
+	}
+	d := rx["doses_today"].([]any)
+	if len(d) != 2 || d[0].(map[string]any)["pills"] != 0.5 || d[1].(map[string]any)["pills"] != 1.0 {
+		t.Errorf("tomas de hoy: %v", d)
+	}
+	// 10 contadas el 10 al mediodía: 10 noche (1) → 9; luego 1,5 por día: 11..15 → 1,5; 16 mañana → 1; 16 noche → 0.
+	if rx["runs_out_on"] != "2026-12-17" {
+		t.Errorf("proyección: %v", rx["runs_out_on"])
+	}
+	id := rx["id"].(string)
+	tk := admin.do("POST", base+"/"+id+"/intakes", map[string]any{"time": "21:00"}, 201)
+	if tk["pills_left"] != 9.0 {
+		t.Errorf("«Tomé» descuenta 1: %v", tk["pills_left"])
+	}
+
+	// Una app vieja que guarda sin schedule y sin cambiar alarmas ni pastillas por día lo conserva.
+	old := admin.do("PUT", base+"/"+id, map[string]any{"drug": "Carvedilol", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "alarms": []string{"08:00"}, "pills_per_day": 1.5}, 200)
+	if len(old["schedule"].([]any)) != 2 {
+		t.Errorf("schedule conservado: %v", old["schedule"])
+	}
+	// Si cambia las alarmas, vuelve a repartir en partes iguales.
+	old = admin.do("PUT", base+"/"+id, map[string]any{"drug": "Carvedilol", "valid_from": "2026-12-01", "valid_to": "2027-03-01", "alarms": []string{"08:00", "20:00"}, "pills_per_day": 2}, 200)
+	if sc := old["schedule"].([]any); len(sc) != 2 || sc[1].(map[string]any)["time"] != "20:00" || sc[1].(map[string]any)["pills"] != 1.0 || sc[1].(map[string]any)["alarm"] != true {
+		t.Errorf("schedule derivado de las alarmas: %v", old["schedule"])
+	}
+
+	for _, bad := range [][]map[string]any{
+		{{"time": "8:00", "pills": 1}},
+		{{"time": "08:00", "pills": -1}},
+		{{"time": "08:00", "pills": 1}, {"time": "08:00", "pills": 0.5}},
+	} {
+		admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "schedule": bad}, 400)
+	}
+}

@@ -74,3 +74,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
   estudio: "Estudio", laboratorio: "Laboratorio", imagen: "Imagen", receta: "Receta",
   informe: "Informe", certificado: "Certificado", vacunas: "Vacunas", otro: "Otro",
 };
+
+/** Cantidad de pastillas con mitades y cuartos: 0,5 → ½, 1,5 → 1½. */
+export const fmtPills = (v: number) => {
+  const whole = Math.floor(v + 1e-9);
+  const frac = ({ 0: "", 25: "¼", 50: "½", 75: "¾" } as Record<number, string>)[Math.round((v - whole) * 100)];
+  if (frac === undefined) return fmtNum(v, 2);
+  return whole === 0 && frac ? frac : `${whole}${frac}`;
+};

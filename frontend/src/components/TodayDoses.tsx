@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, fmtNum } from "../api";
+import { api, ApiError, fmtNum, fmtPills } from "../api";
 import { useApp } from "../App";
 import type { Dose, Prescription } from "../types";
+
+/** Cantidad de la toma cuando no es una entera (½, 1½…). */
+const qty = (d: Dose) => (d.pills > 0 && d.pills !== 1 ? ` · ${fmtPills(d.pills)}` : "");
 import { isOTC, rxName, tracked } from "../pages/Prescriptions";
 
 type Rx = Prescription & { person_name?: string };
@@ -61,7 +64,7 @@ export function TodayDoses({ personId, onChange }: { personId?: string; onChange
             <span className="row">
               {x.doses_today.map((d) => d.auto || (d.taken && d.due) ? (
                 <span key={d.time} className="chip" style={{ color: "var(--ok)" }} title={d.auto ? "No se marcó: se descontó sola al llegar el horario" : `Tomada${d.by ? ` (marcó ${d.by})` : ""}`}>
-                  ✔ {d.time || "Tomada"}{d.auto && " · auto"}
+                  ✔ {d.time || "Tomada"}{qty(d)}{d.auto && " · auto"}
                 </span>
               ) : (
                 <button
@@ -72,7 +75,7 @@ export function TodayDoses({ personId, onChange }: { personId?: string; onChange
                   onClick={() => toggle(x, d)}
                   title={d.taken ? `Tomada${d.by ? ` (marcó ${d.by})` : ""}. Tocá para deshacer.` : "Marcar como tomada"}
                 >
-                  {d.taken ? "✔ " : "Tomé "}{d.time || (d.taken ? "Tomada" : "")}
+                  {d.taken ? "✔ " : "Tomé "}{d.time || (d.taken ? "Tomada" : "")}{qty(d)}
                 </button>
               ))}
             </span>

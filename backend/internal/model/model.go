@@ -177,6 +177,13 @@ type Intake struct {
 	At    time.Time `json:"at" firestore:"at"`
 }
 
+// ScheduleSlot es un horario de toma: cuántas pastillas (½, 1, 1½…) y si suena la alarma.
+type ScheduleSlot struct {
+	Time  string  `json:"time" firestore:"time"`   // HH:MM
+	Pills float64 `json:"pills" firestore:"pills"` // 0 = no se cuenta para el stock
+	Alarm bool    `json:"alarm" firestore:"alarm"` // suena en los teléfonos con la app
+}
+
 // Dose es una toma que corresponde hoy y si ya se registró.
 type Dose struct {
 	Time     string  `json:"time"`
@@ -192,28 +199,29 @@ type Dose struct {
 // y los avisos. Las alarmas de toma (Alarms) las programa cada teléfono con la app.
 // Con Kind = venta_libre es un medicamento sin receta: ValidFrom/ValidTo pueden quedar vacíos.
 type Prescription struct {
-	ID           string   `json:"id" firestore:"-"`
-	PersonID     string   `json:"person_id" firestore:"person_id"`
-	Kind         string   `json:"kind" firestore:"kind"`                 // receta (o vacío, las viejas) o venta_libre
-	Suspended    bool     `json:"suspended" firestore:"suspended"`       // ya no se toma: sin alarmas ni avisos
-	Pickups      []Pickup `json:"pickups" firestore:"pickups"`           // historial de retiros / compras
-	Intakes      []Intake `json:"intakes" firestore:"intakes"`           // tomas registradas (últimos 30 días)
-	Medication   string   `json:"medication" firestore:"medication"`     // nombre comercial
-	Drug         string   `json:"drug" firestore:"drug"`                 // droga / principio activo
-	Presentation string   `json:"presentation" firestore:"presentation"` // ej.: comprimidos 10 mg x 30
-	Dose         string   `json:"dose" firestore:"dose"`                 // ej.: 1 comprimido
-	Instructions string   `json:"instructions" firestore:"instructions"` // cómo tomarla
-	Quantity     string   `json:"quantity" firestore:"quantity"`         // cantidad recetada (cajas)
-	Professional string   `json:"professional" firestore:"professional"`
-	ValidFrom    string   `json:"valid_from" firestore:"valid_from"`   // AAAA-MM-DD
-	ValidTo      string   `json:"valid_to" firestore:"valid_to"`       // AAAA-MM-DD
-	Chronic      bool     `json:"chronic" firestore:"chronic"`         // tratamiento prolongado: hay que renovar
-	Alarms       []string `json:"alarms" firestore:"alarms"`           // horarios de toma HH:MM
-	Weekdays     []int    `json:"weekdays" firestore:"weekdays"`       // 1=lunes … 7=domingo; vacío = todos
-	RemindDays   int      `json:"remind_days" firestore:"remind_days"` // aviso N días antes de RemindRef; 0 = sin aviso
-	RemindRef    string   `json:"remind_ref" firestore:"remind_ref"`   // "hasta" (fin de vigencia) o "desde"
-	Notes        string   `json:"notes" firestore:"notes"`
-	DocumentIDs  []string `json:"document_ids" firestore:"document_ids"` // foto o PDF de la receta
+	ID           string         `json:"id" firestore:"-"`
+	PersonID     string         `json:"person_id" firestore:"person_id"`
+	Kind         string         `json:"kind" firestore:"kind"`                 // receta (o vacío, las viejas) o venta_libre
+	Suspended    bool           `json:"suspended" firestore:"suspended"`       // ya no se toma: sin alarmas ni avisos
+	Pickups      []Pickup       `json:"pickups" firestore:"pickups"`           // historial de retiros / compras
+	Intakes      []Intake       `json:"intakes" firestore:"intakes"`           // tomas registradas (últimos 30 días)
+	Medication   string         `json:"medication" firestore:"medication"`     // nombre comercial
+	Drug         string         `json:"drug" firestore:"drug"`                 // droga / principio activo
+	Presentation string         `json:"presentation" firestore:"presentation"` // ej.: comprimidos 10 mg x 30
+	Dose         string         `json:"dose" firestore:"dose"`                 // ej.: 1 comprimido
+	Instructions string         `json:"instructions" firestore:"instructions"` // cómo tomarla
+	Quantity     string         `json:"quantity" firestore:"quantity"`         // cantidad recetada (cajas)
+	Professional string         `json:"professional" firestore:"professional"`
+	ValidFrom    string         `json:"valid_from" firestore:"valid_from"`   // AAAA-MM-DD
+	ValidTo      string         `json:"valid_to" firestore:"valid_to"`       // AAAA-MM-DD
+	Chronic      bool           `json:"chronic" firestore:"chronic"`         // tratamiento prolongado: hay que renovar
+	Schedule     []ScheduleSlot `json:"schedule" firestore:"schedule"`       // horarios de toma con su cantidad y alarma
+	Alarms       []string       `json:"alarms" firestore:"alarms"`           // horarios con alarma HH:MM (derivado de Schedule)
+	Weekdays     []int          `json:"weekdays" firestore:"weekdays"`       // 1=lunes … 7=domingo; vacío = todos
+	RemindDays   int            `json:"remind_days" firestore:"remind_days"` // aviso N días antes de RemindRef; 0 = sin aviso
+	RemindRef    string         `json:"remind_ref" firestore:"remind_ref"`   // "hasta" (fin de vigencia) o "desde"
+	Notes        string         `json:"notes" firestore:"notes"`
+	DocumentIDs  []string       `json:"document_ids" firestore:"document_ids"` // foto o PDF de la receta
 
 	// Stock de pastillas: cuántas había el día StockDate y cuántas se toman por día de toma.
 	// Con eso se estima cuándo se terminan y se avisa StockAlertDays antes (0 = sin aviso).
