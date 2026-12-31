@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, fmtDate, fmtNum } from "../api";
+import { api, ApiError, fmtDate, fmtNum, fmtPills } from "../api";
 import { useApp } from "../App";
 import { Modal } from "../components/Modal";
 import type { Prescription } from "../types";
@@ -67,13 +67,28 @@ export function Pills({ personId, onChange, onOpenRecetas, onOpenOTC }: { person
                 <div><div className="big" style={{ color: tone }}>{out ? "0" : days}</div><div className="muted small">días</div></div>
               </div>
               <div className="pill-bar" aria-hidden><span style={{ width: `${Math.max(3, Math.min(100, (days / 30) * 100))}%`, background: tone }} /></div>
+              {x.schedule.length > 0 && (
+                <div className="schedule-detail">
+                  <div className="chips">
+                    {x.schedule.map((s) => (
+                      <span className="chip sched-chip" key={s.time} title={s.alarm ? "Con alarma" : "Sin alarma"}>
+                        {s.alarm ? "⏰" : "🔕"} <b>{s.time}</b> · {fmtPills(s.pills)} {s.pills > 1 ? "pastillas" : "pastilla"}
+                      </span>
+                    ))}
+                  </div>
+                  {x.schedule.length === 2 && x.schedule.every((s) => s.pills === 0.5) && (
+                    <div className="small muted">1 pastilla por día dividida: ½ a las {x.schedule[0].time} y ½ a las {x.schedule[1].time}</div>
+                  )}
+                </div>
+              )}
               <div className="small" style={{ color: x.stock_due ? tone : undefined, fontWeight: x.stock_due ? 600 : 400 }}>
                 {out ? `Se terminaron el ${fmtDate(x.runs_out_on)}` : `Alcanzan hasta el ${fmtDate(addDay(x.runs_out_on, -1))}`}
                 {x.stock_alert_on && !out && ` · aviso ${otc ? "para comprar" : ""} el ${fmtDate(x.stock_alert_on)}`}
               </div>
               <div className="muted small">
-                Contadas el {fmtDate(x.stock_date)}{x.alarms.length ? ` · ⏰ ${x.alarms.join(", ")}` : ""}
+                Contadas el {fmtDate(x.stock_date)}
                 {x.last_pickup && ` · ${otc ? "comprada" : "retirada"} el ${fmtDate(x.last_pickup)}`}
+                {x.treatment_days ? ` · tratamiento ${x.treatment_days} días` : ""}
               </div>
               <div className="row">
                 <button className="primary" onClick={() => setPickup(x)}>{otc ? "🛒 Compré" : "✔ Retiré"}</button>

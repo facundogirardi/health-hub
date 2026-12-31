@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,6 +65,7 @@ private fun tracked(x: Prescription) = x.pillsPerDay > 0 && x.stockDate.isNotBla
 private fun daysTo(iso: String) = runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(iso)) }.getOrDefault(0L)
 private fun num(s: String) = s.trim().replace(",", ".").toDoubleOrNull()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
     val data = rememberLoad(pid) { api.prescriptions(pid) }
@@ -82,7 +86,7 @@ fun PillsTab(api: Api, pid: String, snack: SnackbarHostState) {
                         Stat("$alerts", "por terminarse", Modifier.weight(1f), if (alerts > 0) MaterialTheme.colorScheme.error else null)
                     }
                 }
-                if (active.isEmpty()) item { Empty("No hay recetas vigentes ni medicamentos de venta libre. Cargalos en la pestaña Recetas (＋ Nuevo → Receta o Venta libre).") }
+                if (active.isEmpty()) item { Empty("No hay medicamentos activos. Cargalos en la pestaña Medicamentos (＋ Nuevo → Con receta o Venta libre).") }
                 items(withStock, key = { it.id }) { x -> PillCard(x, onEdit = { m -> edit = x to m }, onPickup = { pickingUp = x }) }
                 if (without.isNotEmpty()) {
                     item { Text("Sin control de pastillas", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
@@ -120,6 +124,7 @@ private fun Stat(value: String, label: String, modifier: Modifier, color: Color?
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit, onPickup: () -> Unit) {
     val days = if (x.runsOutOn.isBlank()) 0L else daysTo(x.runsOutOn)
@@ -145,8 +150,32 @@ private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit, onPickup: () -
                 Big(fmtNum(x.pillsPerDay), "tomo por día", Modifier.weight(1f))
                 Big(if (out) "0" else "$days", "días", Modifier.weight(1f), tone)
             }
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth((days / 30f).coerceIn(0.03f, 1f)).clip(RoundedCornerShape(50)).background(tone))
+            }
+            if (x.schedule.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        x.schedule.forEach { sl ->
+                            AssistChip(
+                                onClick = {},
+                                label = {
+                                    Text((if (sl.alarm) "⏰ " else "🔕 ") + sl.time + " · " + fmtPills(sl.pills) + if (sl.pills > 1.0) " pastillas" else " pastilla")
+                                },
+                            )
+                        }
+                    }
+                    if (x.schedule.size == 2 && x.schedule.all { it.pills == 0.5 }) {
+                        Text(
+                            "1 pastilla por día dividida: ½ a las ${x.schedule[0].time} y ½ a las ${x.schedule[1].time}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             val untilTxt = if (out) "Se terminaron el ${fmtDate(x.runsOutOn)}" else "Alcanzan hasta el ${fmtDate(LocalDate.parse(x.runsOutOn).minusDays(1).toString())}"
             Text(
@@ -155,8 +184,9 @@ private fun PillCard(x: Prescription, onEdit: (PillMode) -> Unit, onPickup: () -
                 fontWeight = if (x.stockDue) FontWeight.Bold else FontWeight.Normal,
             )
             Text(
-                "Contadas el ${fmtDate(x.stockDate)}" + (if (x.alarms.isNotEmpty()) " · ⏰ ${x.alarms.joinToString(", ")}" else "") +
-                    if (x.lastPickup.isNotBlank()) " · ${if (x.isOtc) "comprada" else "retirada"} el ${fmtDate(x.lastPickup)}" else "",
+                "Contadas el ${fmtDate(x.stockDate)}" +
+                    (if (x.lastPickup.isNotBlank()) " · ${if (x.isOtc) "comprada" else "retirada"} el ${fmtDate(x.lastPickup)}" else "") +
+                    if (x.treatmentDays > 0) " · tratamiento ${x.treatmentDays} días" else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

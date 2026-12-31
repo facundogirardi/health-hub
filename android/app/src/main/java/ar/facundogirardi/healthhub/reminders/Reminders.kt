@@ -3,6 +3,7 @@ package ar.facundogirardi.healthhub.reminders
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,6 +11,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -35,13 +38,34 @@ import java.util.Locale
  * alarma (que programa la siguiente).
  */
 object Reminders {
-    const val CHANNEL_DOSE = "tomas"
-    const val CHANNEL_RENEW = "recetas"
+    // Nuevos IDs para que Android aplique sonido y vibración en teléfonos con la app ya instalada
+    // (Android congela el sonido de un canal apenas se crea por primera vez).
+    const val CHANNEL_DOSE = "tomas_alarma"
+    const val CHANNEL_RENEW = "recetas_aviso"
     const val KIND_DOSE = "dose"
     const val KIND_RENEW = "renew"
-    const val CHANNEL_STOCK = "stock"
+    const val CHANNEL_STOCK = "stock_aviso"
     const val KIND_STOCK = "stock"
     private const val RENEW_HOUR = 9
+    private val VIBRATION = longArrayOf(0, 500, 250, 500, 250, 500)
+
+    private fun alarmSoundUri(): Uri =
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+    private fun notifSoundUri(): Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+    /** Dispara una notificación de prueba inmediata para verificar sonido y vibración. */
+    fun testNotification(ctx: Context) {
+        ensureChannels(ctx)
+        show(
+            ctx,
+            "test-sound-${System.currentTimeMillis()}",
+            KIND_DOSE,
+            "🔔 Prueba de alarma — Health Hub",
+            "Si escuchás el sonido y sentís la vibración, las alarmas están configuradas correctamente.",
+        )
+    }
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true }
     private val listSer = ListSerializer(Prescription.serializer())
@@ -130,7 +154,7 @@ object Reminders {
         // Cancelar lo programado antes que ya no corresponde (receta borrada, vencida o silenciada).
         val previous = p.getStringSet("scheduled", emptySet()).orEmpty()
         for (key in previous - plan.keys) am.cancel(pending(ctx, key, null))
-        for ((key, pl) in plan) setAlarm(am, pl.at, pending(ctx, key, pl))
+        for ((key, pl) in plan) setAlarm(ctx, am, pl.at, pl.kind, pending(ctx, key, pl))
         // Se descartan las marcas de avisos de recetas que ya no existen.
         val live = cached(ctx).flatMap { listOf("$KIND_RENEW|${it.id}|${it.remindOn}", "$KIND_STOCK|${it.id}|${it.stockAlertOn}|${it.runsOutOn}") }.toSet()
         notified.retainAll(live)
@@ -154,15 +178,22 @@ object Reminders {
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(ctx, when (kind) { KIND_DOSE -> CHANNEL_DOSE; KIND_STOCK -> CHANNEL_STOCK; else -> CHANNEL_RENEW })
+        val isDose = kind == KIND_DOSE
+        val channel = when (kind) { KIND_DOSE -> CHANNEL_DOSE; KIND_STOCK -> CHANNEL_STOCK; else -> CHANNEL_RENEW }
+        val sound = if (isDose) alarmSoundUri() else notifSoundUri()
+        val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setCategory(if (kind == KIND_DOSE) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(if (kind == KIND_DOSE) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setSound(sound)
+            .setVibrate(VIBRATION)
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(if (isDose) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         try {
             NotificationManagerCompat.from(ctx).notify(key.hashCode(), n)
@@ -177,8 +208,12 @@ object Reminders {
      */
     fun nextDose(x: Prescription, t: String, now: LocalDateTime): LocalDateTime? {
         val time = runCatching { LocalTime.parse(t) }.getOrNull() ?: return null
-        val from = if (x.validFrom.isBlank()) null else runCatching { LocalDate.parse(x.validFrom) }.getOrNull() ?: return null
-        val to = if (x.validTo.isBlank()) null else runCatching { LocalDate.parse(x.validTo) }.getOrNull() ?: return null
+        val rxFrom = if (x.validFrom.isBlank()) null else runCatching { LocalDate.parse(x.validFrom) }.getOrNull() ?: return null
+        val rxTo = if (x.validTo.isBlank()) null else runCatching { LocalDate.parse(x.validTo) }.getOrNull() ?: return null
+        val txFrom = if (x.treatmentFrom.isBlank()) null else runCatching { LocalDate.parse(x.treatmentFrom) }.getOrNull()
+        val txTo = if (x.treatmentTo.isBlank()) null else runCatching { LocalDate.parse(x.treatmentTo) }.getOrNull()
+        val from = listOfNotNull(rxFrom, txFrom).maxOrNull()
+        val to = listOfNotNull(rxTo, txTo).minOrNull()
         if (from == null && to == null && !x.isOtc) return null
         var d = if (from == null) now.toLocalDate() else maxOf(now.toLocalDate(), from)
         repeat(8) {
@@ -221,10 +256,20 @@ object Reminders {
         return PendingIntent.getBroadcast(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun setAlarm(am: AlarmManager, at: Long, pi: PendingIntent) {
+    private fun setAlarm(ctx: Context, am: AlarmManager, at: Long, kind: String, pi: PendingIntent) {
         try {
             if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                if (kind == KIND_DOSE) {
+                    // setAlarmClock despierta el teléfono incluso en modo Doze profundo y muestra el icono de alarma.
+                    val show = PendingIntent.getActivity(
+                        ctx, 1,
+                        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+                } else {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                }
                 return
             }
         } catch (_: SecurityException) {
@@ -235,19 +280,44 @@ object Reminders {
 
     private fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        // Eliminar canales viejos que pudieron quedar silenciados en Android.
+        nm.deleteNotificationChannel("tomas")
+        nm.deleteNotificationChannel("stock")
+        nm.deleteNotificationChannel("recetas")
+
+        val alarmAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val notifAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_DOSE, "Tomas de medicación", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Alarmas en los horarios de cada receta"
+            NotificationChannel(CHANNEL_DOSE, "Alarmas de medicación", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Alarmas con sonido en los horarios de cada medicamento"
+                setSound(alarmSoundUri(), alarmAttrs)
+                enableVibration(true)
+                vibrationPattern = VIBRATION
+                enableLights(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_STOCK, "Stock de medicación", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_STOCK, "Stock de medicación", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Aviso de los días antes de quedarse sin pastillas"
+                setSound(notifSoundUri(), notifAttrs)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_RENEW, "Pedir recetas", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_RENEW, "Pedir recetas", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Aviso de los días antes de que venza o empiece una receta"
+                setSound(notifSoundUri(), notifAttrs)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
     }

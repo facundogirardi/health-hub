@@ -69,6 +69,11 @@ data class Prescription(
     val professional: String = "",
     @SerialName("valid_from") val validFrom: String = "",
     @SerialName("valid_to") val validTo: String = "",
+    @SerialName("treatment_from") val treatmentFrom: String = "",
+    @SerialName("treatment_to") val treatmentTo: String = "",
+    @SerialName("treatment_days") val treatmentDays: Int = 0,
+    @SerialName("has_next_rx") val hasNextRx: Boolean = false,
+    @SerialName("needs_renewal") val needsRenewal: Boolean = false,
     val chronic: Boolean = false,
     /** Horarios de toma con su cantidad (½, 1…) y si suena la alarma. */
     val schedule: List<ScheduleSlot> = emptyList(),
@@ -165,6 +170,8 @@ data class PrescriptionInput(
     val professional: String,
     @SerialName("valid_from") val validFrom: String,
     @SerialName("valid_to") val validTo: String,
+    @SerialName("treatment_from") val treatmentFrom: String? = null,
+    @SerialName("treatment_to") val treatmentTo: String? = null,
     val chronic: Boolean,
     val alarms: List<String>,
     /** null: el servidor conserva los horarios si no cambian las alarmas ni las pastillas por día. */

@@ -130,11 +130,20 @@ fun pickupText(x: Prescription): String {
 
 fun Prescription.toInput(pillsStock: Double? = this.pillsStock, counted: Boolean = false) = PrescriptionInput(
     medication = medication, drug = drug, presentation = presentation, dose = dose, instructions = instructions, quantity = quantity,
-    professional = professional, validFrom = validFrom, validTo = validTo, chronic = chronic, alarms = alarms, schedule = schedule.takeIf { it.isNotEmpty() }, weekdays = weekdays,
+    professional = professional, validFrom = validFrom, validTo = validTo, treatmentFrom = treatmentFrom, treatmentTo = treatmentTo, chronic = chronic, alarms = alarms, schedule = schedule.takeIf { it.isNotEmpty() }, weekdays = weekdays,
     remindDays = remindDays, remindRef = remindRef, notes = notes, documentIds = documentIds,
     pillsStock = pillsStock, pillsPerDay = pillsPerDay, stockAlertDays = stockAlertDays, stockCounted = counted,
     kind = kind, suspended = suspended,
 )
+
+fun treatmentText(x: Prescription): String {
+    if (x.treatmentFrom.isBlank() && x.treatmentTo.isBlank()) return ""
+    if (x.treatmentFrom.isNotBlank() && x.treatmentTo.isNotBlank()) {
+        val days = if (x.treatmentDays > 0) x.treatmentDays else runCatching { ChronoUnit.DAYS.between(LocalDate.parse(x.treatmentFrom), LocalDate.parse(x.treatmentTo)).toInt() + 1 }.getOrDefault(0)
+        return "Tratamiento: ${fmtDate(x.treatmentFrom)} al ${fmtDate(x.treatmentTo)}" + if (days > 0) " ($days día${if (days == 1) "" else "s"})" else ""
+    }
+    return if (x.treatmentFrom.isNotBlank()) "Tratamiento desde el ${fmtDate(x.treatmentFrom)}" else "Tratamiento hasta el ${fmtDate(x.treatmentTo)}"
+}
 
 private fun num(s: String): Double? = s.trim().replace(",", ".").toDoubleOrNull()
 
@@ -178,6 +187,9 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
     var showOld by rememberSaveable { mutableStateOf(false) }
     var showSuspended by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var hidePending by rememberSaveable { mutableStateOf(false) }
+    var hidePicked by rememberSaveable { mutableStateOf(false) }
+    var hideOtc by rememberSaveable { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -223,16 +235,37 @@ fun PrescriptionsTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostState
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (current.isEmpty()) item { Empty("No hay recetas vigentes ni medicamentos de venta libre. Cargá uno con el botón de abajo: medicamento, cómo tomarlo, alarmas, stock y avisos.") }
+                    if (current.isEmpty()) item { Empty("No hay medicamentos activos ni recetas vigentes. Cargá uno con el botón de abajo: duración del tratamiento, alarmas, stock y avisos.") }
                     listOf(
-                        "⏳ Pendientes de retirar" to current.filter { !it.isOtc && !it.pickedUp },
-                        "✔ Retiradas" to current.filter { !it.isOtc && it.pickedUp },
-                        "🛒 Venta libre" to current.filter { it.isOtc },
-                    ).filter { it.second.isNotEmpty() }.forEach { (title, xs) ->
-                        item(key = "sec-$title") {
-                            Text("$title (${xs.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                        Triple("pendientes", "⏳ Pendientes de retirar", current.filter { !it.isOtc && !it.pickedUp }),
+                        Triple("retiradas", "✔ Retiradas", current.filter { !it.isOtc && it.pickedUp }),
+                        Triple("venta_libre", "🛒 Venta libre", current.filter { it.isOtc }),
+                    ).filter { it.third.isNotEmpty() }.forEach { (key, title, xs) ->
+                        val hidden = when (key) {
+                            "pendientes" -> hidePending
+                            "retiradas" -> hidePicked
+                            else -> hideOtc
                         }
-                        items(xs, key = { it.id }) { x -> card(x) }
+                        item(key = "sec-$key") {
+                            Card(
+                                onClick = {
+                                    when (key) {
+                                        "pendientes" -> hidePending = !hidePending
+                                        "retiradas" -> hidePicked = !hidePicked
+                                        else -> hideOtc = !hideOtc
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (hidden) "▸" else "▾", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp), fontWeight = FontWeight.Bold)
+                                    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    Text("${xs.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                        if (!hidden) items(xs, key = { it.id }) { x -> card(x) }
                     }
                     if (suspended.isNotEmpty()) item {
                         TextButton(onClick = { showSuspended = !showSuspended }) { Text((if (showSuspended) "▾" else "▸") + " Suspendidas (${suspended.size})") }
@@ -360,12 +393,30 @@ private fun RxCard(
             val info = listOf(x.presentation, x.dose, if (x.quantity.isNotBlank()) "Cantidad: ${x.quantity}" else "", x.professional).filter { it.isNotBlank() }
             if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
             if (x.instructions.isNotBlank()) Text("Cómo tomarla: ${x.instructions}", style = MaterialTheme.typography.bodyMedium)
-            if (!x.isOtc) Text("Vigencia: ${fmtDate(x.validFrom)} al ${fmtDate(x.validTo)}", style = MaterialTheme.typography.bodyMedium)
+            if (!x.isOtc) Text("Vigencia de la receta: ${fmtDate(x.validFrom)} al ${fmtDate(x.validTo)}", style = MaterialTheme.typography.bodyMedium)
+            val tt = treatmentText(x)
+            if (tt.isNotBlank()) Text("📅 $tt", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             val pt = pickupText(x)
             if (pt.isNotBlank()) Text(
                 (if (x.pickedUp) (if (x.isOtc) "🛒 " else "✔ ") else "⏳ ") + pt,
                 style = MaterialTheme.typography.bodyMedium, color = if (x.pickedUp) OK_GREEN else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!x.isOtc && x.chronic && x.pickedUp && x.needsRenewal) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "⚠ Tratamiento crónico sin próxima receta: esta vence el ${fmtDate(x.validTo)}. Recordá pedir una nueva al médico.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        TextButton(onClick = onRenew) { Text("↻ Cargar próxima receta") }
+                    }
+                }
+            }
             val rt = remindText(x)
             if (rt.isNotBlank()) Text("🔔 $rt", style = MaterialTheme.typography.bodyMedium, fontWeight = if (x.remindDue) FontWeight.Bold else FontWeight.Normal, color = if (x.remindDue) WARN else MaterialTheme.colorScheme.onSurface)
             val st = stockText(x)
@@ -453,6 +504,20 @@ internal fun PickupDialog(api: Api, pid: String, x: Prescription, pharmacies: Li
                 OutlinedTextField(pills, { pills = it }, label = { Text("Pastillas a sumar al stock") }, placeholder = { Text("0 = no tocar el stock") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(price, { price = it }, label = { Text("Precio (opcional)") }, prefix = { Text("$ ") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notas") }, modifier = Modifier.fillMaxWidth())
+                if (!x.isOtc && x.chronic && !x.hasNextRx) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    ) {
+                        Text(
+                            "⚠ Tratamiento crónico sin próxima receta: esta vence el ${fmtDate(x.validTo)}. Recordá pedir una nueva al médico.",
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
                 if (n > 0) Text(
                     if (tracked) "Tenés ${fmtNum(x.pillsLeft)} + ${fmtNum(n)} = ${fmtNum(x.pillsLeft + n)} pastillas (unos ${((x.pillsLeft + n) / x.pillsPerDay).toInt()} días de toma)."
                     else "Se cargan ${fmtNum(x.pillsStock + n)} pastillas. Para saber cuándo se terminan, indicá cuántas tomás por día en «Stock».",
@@ -472,7 +537,14 @@ internal fun PickupDialog(api: Api, pid: String, x: Prescription, pharmacies: Li
                         val pr = price.trim().replace(".", "").replace(",", ".").toDoubleOrNull() ?: 0.0
                         api.addPickup(pid, x.id, PickupInput(date, pharmacy.trim(), quantity.trim(), n, pr, notes.trim()))
                         syncReminders(api, ctx)
-                        onDone(if (x.isOtc) "Compra registrada" else "Receta marcada como retirada")
+                        val msg = if (!x.isOtc && x.chronic && !x.hasNextRx) {
+                            "⚠ Retirada. Atención: tratamiento crónico sin próxima receta (vence ${fmtDate(x.validTo)})."
+                        } else if (x.isOtc) {
+                            "Compra registrada"
+                        } else {
+                            "Receta marcada como retirada"
+                        }
+                        onDone(msg)
                     } catch (e: ApiException) {
                         if (e.code == 401) onAuthLost() else error = e.message
                     } finally {
@@ -533,6 +605,8 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
     var professional by remember { mutableStateOf(x.professional) }
     var from by remember { mutableStateOf(x.validFrom) }
     var to by remember { mutableStateOf(x.validTo) }
+    var txFrom by remember { mutableStateOf(x.treatmentFrom) }
+    var txTo by remember { mutableStateOf(x.treatmentTo) }
     var chronic by remember { mutableStateOf(x.chronic) }
     var schedule by remember { mutableStateOf(x.schedule.sortedBy { it.time }) }
     val scheduledPerDay = schedule.sumOf { it.pills }
@@ -580,7 +654,7 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (otc) (if (x.id.isEmpty()) "Nuevo de venta libre" else "Editar venta libre") else if (x.id.isEmpty()) "Nueva receta" else "Editar receta") },
+        title = { Text(if (otc) (if (x.id.isEmpty()) "Nuevo de venta libre" else "Editar venta libre") else if (x.id.isEmpty()) "Nuevo medicamento" else "Editar medicamento") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -613,6 +687,31 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                 }
 
                 HorizontalDivider()
+                Text("📅 Duración del tratamiento (fechas de toma)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DateButton("Inicio toma", if (txFrom.isBlank()) today() else txFrom, { txFrom = it; if (txTo.isNotBlank() && txTo < it) txTo = it }, Modifier.weight(1f))
+                    DateButton("Fin toma", if (txTo.isBlank()) today() else txTo, { txTo = it }, Modifier.weight(1f))
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(7L, 10L, 14L, 30L).forEach { d ->
+                        val start = txFrom.ifBlank { today() }
+                        val selected = txFrom.isNotBlank() && txTo == plusDays(start, d - 1)
+                        FilterChip(selected = selected, onClick = { txFrom = start; txTo = plusDays(start, d - 1) }, label = { Text("$d días") })
+                    }
+                    if (txFrom.isNotBlank() || txTo.isNotBlank()) {
+                        AssistChip(onClick = { txFrom = ""; txTo = "" }, label = { Text("Sin fin") })
+                    }
+                }
+                val txDays = if (txFrom.isNotBlank() && txTo.isNotBlank() && txTo >= txFrom) {
+                    runCatching { ChronoUnit.DAYS.between(LocalDate.parse(txFrom), LocalDate.parse(txTo)).toInt() + 1 }.getOrDefault(0)
+                } else 0
+                Text(
+                    if (txDays > 0) "Duración: $txDays día${if (txDays == 1) "" else "s"} (del ${fmtDate(txFrom)} al ${fmtDate(txTo)})." else "Opcional: indicá desde cuándo hasta cuándo tomás este medicamento.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                HorizontalDivider()
                 Text("⏰ Horarios de toma", style = MaterialTheme.typography.titleSmall)
                 schedule.forEachIndexed { i, sl ->
                     ScheduleRow(
@@ -622,13 +721,18 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                         onRemove = { schedule = schedule.filterIndexed { j, _ -> j != i } },
                     )
                 }
-                if (schedule.size < 12) AssistChip(onClick = {
-                    val last = schedule.lastOrNull()?.time?.split(":")?.mapNotNull { it.toIntOrNull() }
-                    TimePickerDialog(ctx, { _, h, m ->
-                        val t = hhmm(h, m)
-                        if (schedule.none { it.time == t }) schedule = (schedule + ScheduleSlot(t, schedule.lastOrNull()?.pills ?: 1.0, true)).sortedBy { it.time }
-                    }, last?.getOrNull(0) ?: 8, last?.getOrNull(1) ?: 0, true).show()
-                }, label = { Text("＋ Horario") })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (schedule.size < 12) AssistChip(onClick = {
+                        val last = schedule.lastOrNull()?.time?.split(":")?.mapNotNull { it.toIntOrNull() }
+                        TimePickerDialog(ctx, { _, h, m ->
+                            val t = hhmm(h, m)
+                            if (schedule.none { it.time == t }) schedule = (schedule + ScheduleSlot(t, schedule.lastOrNull()?.pills ?: 1.0, true)).sortedBy { it.time }
+                        }, last?.getOrNull(0) ?: 8, last?.getOrNull(1) ?: 0, true).show()
+                    }, label = { Text("＋ Horario") })
+                    AssistChip(onClick = {
+                        schedule = listOf(ScheduleSlot("08:00", 0.5, true), ScheduleSlot("20:00", 0.5, true))
+                    }, label = { Text("½ + ½ (1/día dividida)") })
+                }
                 if (schedule.isNotEmpty()) Text(
                     "Por día: ${fmtPills(scheduledPerDay)} pastilla${if (scheduledPerDay == 1.0) "" else "s"}. Tocá la cantidad para cambiarla (½, 1, 1½…) y ⏰ / 🔕 para prender o apagar la alarma.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -718,7 +822,7 @@ private fun RxEditor(api: Api, pid: String, x: Prescription, onDismiss: () -> Un
                             PrescriptionInput(
                                 medication = medication.trim(), drug = drug.trim(), presentation = presentation.trim(), dose = dose.trim(),
                                 instructions = instructions.trim(), quantity = quantity.trim(), professional = professional.trim(),
-                                validFrom = if (otc) "" else from, validTo = if (otc) "" else to, chronic = chronic && !otc, alarms = schedule.filter { it.alarm }.map { it.time }, schedule = schedule, weekdays = weekdays,
+                                validFrom = if (otc) "" else from, validTo = if (otc) "" else to, treatmentFrom = txFrom, treatmentTo = txTo, chronic = chronic && !otc, alarms = schedule.filter { it.alarm }.map { it.time }, schedule = schedule, weekdays = weekdays,
                                 remindDays = days, remindRef = remindRef, notes = notes.trim(), documentIds = x.documentIds,
                                 pillsStock = stockIn, pillsPerDay = pd, stockAlertDays = sDays, stockCounted = counted,
                                 kind = kind, suspended = x.suspended,

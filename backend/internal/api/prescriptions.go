@@ -27,9 +27,11 @@ type prescriptionInput struct {
 	Instructions string   `json:"instructions"`
 	Quantity     string   `json:"quantity"`
 	Professional string   `json:"professional"`
-	ValidFrom    string   `json:"valid_from"`
-	ValidTo      string   `json:"valid_to"`
-	Chronic      bool     `json:"chronic"`
+	ValidFrom     string   `json:"valid_from"`
+	ValidTo       string   `json:"valid_to"`
+	TreatmentFrom *string  `json:"treatment_from"`
+	TreatmentTo   *string  `json:"treatment_to"`
+	Chronic       bool     `json:"chronic"`
 	Alarms       []string `json:"alarms"`
 	// Horarios con su cantidad y alarma. Puntero: las apps viejas no lo mandan (usan alarms y
 	// pills_per_day repartidas en partes iguales).
@@ -129,6 +131,23 @@ func (s *Server) applyPrescription(r *http.Request, in prescriptionInput, x *mod
 	x.Presentation, x.Dose, x.Quantity = clip(in.Presentation, 120), clip(in.Dose, 120), clip(in.Quantity, 60)
 	x.Instructions, x.Professional, x.Notes = clip(in.Instructions, 1000), clip(in.Professional, 120), clip(in.Notes, 4000)
 	x.ValidFrom, x.ValidTo, x.Chronic = in.ValidFrom, in.ValidTo, in.Chronic
+	if in.TreatmentFrom != nil {
+		tf := strings.TrimSpace(*in.TreatmentFrom)
+		if tf != "" && !validDate(tf) {
+			return errors.New("fecha de inicio del tratamiento inválida")
+		}
+		x.TreatmentFrom = tf
+	}
+	if in.TreatmentTo != nil {
+		tt := strings.TrimSpace(*in.TreatmentTo)
+		if tt != "" && !validDate(tt) {
+			return errors.New("fecha de fin del tratamiento inválida")
+		}
+		x.TreatmentTo = tt
+	}
+	if x.TreatmentFrom != "" && x.TreatmentTo != "" && x.TreatmentTo < x.TreatmentFrom {
+		return errors.New("la fecha de fin del tratamiento no puede ser anterior al inicio")
+	}
 	x.Weekdays, x.RemindDays, x.RemindRef = days, in.RemindDays, in.RemindRef
 	if in.PillsStock != nil {
 		if *in.PillsStock < 0 || *in.PillsStock > 100000 {
@@ -242,6 +261,85 @@ func (s *Server) decorate(x *model.Prescription) {
 	if x.PickedUp {
 		x.LastPickup = x.Pickups[0].Date
 	}
+	x.TreatmentDays = 0
+	if x.TreatmentFrom != "" && x.TreatmentTo != "" {
+		if tf, err1 := time.Parse("2006-01-02", x.TreatmentFrom); err1 == nil {
+			if tt, err2 := time.Parse("2006-01-02", x.TreatmentTo); err2 == nil && !tt.Before(tf) {
+				x.TreatmentDays = int(tt.Sub(tf).Hours()/24) + 1
+			}
+		}
+	}
+}
+
+func medMatchKeys(x model.Prescription) []string {
+	var keys []string
+	if m := strings.ToLower(strings.TrimSpace(x.Medication)); m != "" {
+		keys = append(keys, m)
+	}
+	if d := strings.ToLower(strings.TrimSpace(x.Drug)); d != "" && (len(keys) == 0 || d != keys[0]) {
+		keys = append(keys, d)
+	}
+	return keys
+}
+
+func sameMedication(a, b model.Prescription) bool {
+	ka, kb := medMatchKeys(a), medMatchKeys(b)
+	for _, x := range ka {
+		for _, y := range kb {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// markRenewalStatus marca si cada receta crónica tiene una receta posterior cargada.
+func markRenewalStatus(xs []model.Prescription) {
+	for i := range xs {
+		x := &xs[i]
+		x.HasNextRx = false
+		x.NeedsRenewal = false
+		if x.Kind != model.KindRx || !x.Chronic || x.Suspended || x.ValidTo == "" {
+			continue
+		}
+		for j := range xs {
+			if i == j {
+				continue
+			}
+			y := &xs[j]
+			if y.Kind != model.KindRx || y.Suspended || y.ValidTo == "" {
+				continue
+			}
+			if y.ValidTo > x.ValidTo && sameMedication(*x, *y) {
+				x.HasNextRx = true
+				break
+			}
+		}
+		x.NeedsRenewal = !x.HasNextRx
+	}
+}
+
+func (s *Server) decorateWithSiblings(r *http.Request, x *model.Prescription) {
+	s.decorate(x)
+	if x.Kind != model.KindRx || !x.Chronic || x.Suspended || x.ValidTo == "" {
+		return
+	}
+	xs, err := s.store.ListPrescriptions(r.Context(), x.PersonID)
+	if err != nil {
+		return
+	}
+	x.HasNextRx = false
+	for _, y := range xs {
+		if y.ID == x.ID || y.Kind == model.KindOTC || y.Suspended || y.ValidTo == "" {
+			continue
+		}
+		if y.ValidTo > x.ValidTo && sameMedication(*x, y) {
+			x.HasNextRx = true
+			break
+		}
+	}
+	x.NeedsRenewal = !x.HasNextRx
 }
 
 func (s *Server) prescriptionsOf(r *http.Request, personID string) ([]model.Prescription, error) {
@@ -255,6 +353,7 @@ func (s *Server) prescriptionsOf(r *http.Request, personID string) ([]model.Pres
 	for i := range xs {
 		s.decorate(&xs[i])
 	}
+	markRenewalStatus(xs)
 	return xs, nil
 }
 
@@ -322,7 +421,7 @@ func (s *Server) createPrescription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.alta", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 201, x)
 }
 
@@ -361,7 +460,7 @@ func (s *Server) updatePrescription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.modificacion", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 200, x)
 }
 
@@ -497,6 +596,9 @@ func doses(x *model.Prescription, now time.Time) {
 	if x.Status != "vigente" || !takesOn(x, d) {
 		return
 	}
+	if (x.TreatmentFrom != "" && day < x.TreatmentFrom) || (x.TreatmentTo != "" && day > x.TreatmentTo) {
+		return
+	}
 	m := marked(x)
 	for _, sl := range doseSlots(x) {
 		t := sl.Time
@@ -618,7 +720,7 @@ func (s *Server) addIntake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.toma", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 201, x)
 }
 
@@ -653,7 +755,7 @@ func (s *Server) deleteIntake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.toma.baja", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 200, x)
 }
 
@@ -674,7 +776,7 @@ func (s *Server) clearPickups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.retiros.reinicio", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 200, x)
 }
 
@@ -737,7 +839,7 @@ func (s *Server) addPickup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.retiro", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 201, x)
 }
 
@@ -762,6 +864,6 @@ func (s *Server) deletePickup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "receta.retiro.baja", p.ID+"/"+x.ID)
-	s.decorate(&x)
+	s.decorateWithSiblings(r, &x)
 	writeJSON(w, 200, x)
 }

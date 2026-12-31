@@ -6,7 +6,7 @@ import type { Doc, Pickup, Prescription, ScheduleSlot } from "../types";
 import { DocViewer } from "./Documents";
 import { DateInput } from "../components/DateInput";
 
-type Computed = "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due" | "pickups" | "picked_up" | "last_pickup" | "doses_today";
+type Computed = "id" | "person_id" | "created_at" | "status" | "remind_on" | "remind_due" | "stock_date" | "pills_left" | "runs_out_on" | "stock_alert_on" | "stock_due" | "pickups" | "picked_up" | "last_pickup" | "doses_today" | "treatment_days" | "has_next_rx" | "needs_renewal";
 type Draft = Omit<Prescription, Computed> & { id?: string; pills_left?: number };
 export type Kind = Prescription["kind"];
 
@@ -28,13 +28,13 @@ export const isActive = (x: Pick<Prescription, "status">) => x.status !== "venci
 const blank = (kind: Kind = "receta"): Draft => ({
   kind, suspended: false,
   medication: "", drug: "", presentation: "", dose: "", instructions: "", quantity: "", professional: "",
-  valid_from: kind === "receta" ? today() : "", valid_to: kind === "receta" ? addDays(today(), 29) : "", chronic: false, schedule: [], alarms: [], weekdays: [],
+  valid_from: kind === "receta" ? today() : "", valid_to: kind === "receta" ? addDays(today(), 29) : "", treatment_from: "", treatment_to: "", chronic: false, schedule: [], alarms: [], weekdays: [],
   remind_days: kind === "receta" ? 7 : 0, remind_ref: "hasta", notes: "", document_ids: [],
   pills_stock: 0, pills_per_day: 0, stock_alert_days: 5,
 });
 
 // Lo que acepta la API al crear o modificar (rechaza campos desconocidos como status o person_id).
-const INPUT_KEYS = ["kind", "suspended", "medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "chronic", "schedule", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
+const INPUT_KEYS = ["kind", "suspended", "medication", "drug", "presentation", "dose", "instructions", "quantity", "professional", "valid_from", "valid_to", "treatment_from", "treatment_to", "chronic", "schedule", "alarms", "weekdays", "remind_days", "remind_ref", "notes", "document_ids", "pills_stock", "pills_per_day", "stock_alert_days"] as const;
 export const toInput = (x: Partial<Prescription>) => Object.fromEntries(INPUT_KEYS.filter((k) => x[k] !== undefined).map((k) => [k, x[k]]));
 
 /** Cantidades para elegir en cada toma. */
@@ -63,6 +63,16 @@ export function stockText(x: Prescription) {
 }
 
 export const rxName = (x: Pick<Prescription, "medication" | "drug">) => x.medication || x.drug;
+
+export function treatmentText(x: Pick<Prescription, "treatment_from" | "treatment_to" | "treatment_days">) {
+  if (!x.treatment_from && !x.treatment_to) return "";
+  if (x.treatment_from && x.treatment_to) {
+    const days = x.treatment_days ?? (daysUntil(x.treatment_to) - daysUntil(x.treatment_from) + 1);
+    return `Tratamiento: ${fmtDate(x.treatment_from)} al ${fmtDate(x.treatment_to)} (${days} día${days === 1 ? "" : "s"})`;
+  }
+  if (x.treatment_from) return `Tratamiento desde el ${fmtDate(x.treatment_from)}`;
+  return `Tratamiento hasta el ${fmtDate(x.treatment_to!)}`;
+}
 
 /** Texto corto del aviso para pedir otra receta. */
 export function remindText(x: Prescription) {
@@ -94,7 +104,9 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
   const [showOld, setShowOld] = useState(false);
   const [showSuspended, setShowSuspended] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggleSection = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   const [pickup, setPickup] = useState<Prescription | null>(null);
   const [view, setView] = useState<Doc | null>(null);
 
@@ -172,8 +184,15 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
           </div>
           <div className="small muted">{[x.presentation, x.dose, x.quantity && `Cantidad: ${x.quantity}`, x.professional].filter(Boolean).join(" · ")}</div>
           {x.instructions && <div className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}><b>Cómo tomarla:</b> {x.instructions}</div>}
-          {!otc && <div className="small" style={{ marginTop: 6 }}><b>Vigencia:</b> {fmtDate(x.valid_from)} al {fmtDate(x.valid_to)}</div>}
+          {!otc && <div className="small" style={{ marginTop: 6 }}><b>Vigencia de la receta:</b> {fmtDate(x.valid_from)} al {fmtDate(x.valid_to)}</div>}
+          {treatmentText(x) && <div className="small" style={{ marginTop: 4 }}>📅 <b>{treatmentText(x)}</b></div>}
           {pt && <div className="small" style={{ marginTop: 4, color: x.picked_up ? "var(--ok)" : "var(--text-secondary)" }}>{x.picked_up ? (otc ? "🛒" : "✔") : "⏳"} {pt}</div>}
+          {!otc && x.chronic && x.picked_up && x.needs_renewal && (
+            <div className="notice alert-chronic small" style={{ marginTop: 8 }} role="alert">
+              <b>⚠ Tratamiento crónico sin próxima receta:</b> esta vence el {fmtDate(x.valid_to)}. Recordá pedir una nueva receta al médico.{" "}
+              <button type="button" className="link-btn" onClick={() => renew(x)}>↻ Cargar próxima</button>
+            </div>
+          )}
           {rt && <div className="small" style={{ marginTop: 4, color: x.remind_due ? "var(--warn)" : undefined, fontWeight: x.remind_due ? 600 : 400 }}>🔔 {rt}</div>}
           {st && <div className="small" style={{ marginTop: 4, color: x.stock_due ? "var(--danger)" : undefined, fontWeight: x.stock_due ? 600 : 400 }}>💊 {st}</div>}
           <div className="chips" style={{ marginTop: 8 }}>
@@ -210,24 +229,31 @@ export function Prescriptions({ personId, onChange, startNew }: { personId: stri
     <div className="stack">
       <div className="spread">
         <p className="muted small" style={{ margin: 0, maxWidth: 620 }}>
-          Cargá las recetas a mano (medicamento, cómo tomarla y la vigencia) y los medicamentos de venta libre que tomás seguido. Marcá cuándo retirás o comprás: queda el historial y se suman al stock. Las alarmas y avisos suenan en la app Android.
+          Cargá tus medicamentos con receta (vigencia, duración del tratamiento y cómo tomarlos) y los de venta libre. Marcá cuándo retirás o comprás: queda el historial y se suman al stock. Las alarmas y avisos suenan en la app Android.
         </p>
         <div className="row">
           <button onClick={() => setEdit(blank("venta_libre"))}>＋ Venta libre</button>
-          <button className="primary" onClick={() => setEdit(blank())}>＋ Nueva receta</button>
+          <button className="primary" onClick={() => setEdit(blank())}>＋ Nuevo medicamento</button>
         </div>
       </div>
-      {current.length === 0 && <div className="card empty">No hay recetas vigentes ni medicamentos de venta libre.</div>}
+      {current.length === 0 && <div className="card empty">No hay medicamentos activos ni recetas vigentes.</div>}
       {([
-        ["⏳ Pendientes de retirar", current.filter((x) => !isOTC(x) && !x.picked_up)],
-        ["✔ Retiradas", current.filter((x) => !isOTC(x) && x.picked_up)],
-        ["🛒 Venta libre", current.filter(isOTC)],
-      ] as [string, Prescription[]][]).filter(([, xs]) => xs.length > 0).map(([title, xs]) => (
-        <div key={title}>
-          <h2 style={{ margin: "0 0 10px" }}>{title} <span className="muted small" style={{ fontWeight: 400 }}>({xs.length})</span></h2>
-          <ul className="timeline">{xs.map(card)}</ul>
-        </div>
-      ))}
+        ["pendientes", "⏳ Pendientes de retirar", current.filter((x) => !isOTC(x) && !x.picked_up)],
+        ["retiradas", "✔ Retiradas", current.filter((x) => !isOTC(x) && x.picked_up)],
+        ["venta_libre", "🛒 Venta libre", current.filter(isOTC)],
+      ] as [string, string, Prescription[]][]).filter(([, , xs]) => xs.length > 0).map(([key, title, xs]) => {
+        const isClosed = !!collapsed[key];
+        return (
+          <div key={key}>
+            <button type="button" className="section-toggle" onClick={() => toggleSection(key)} aria-expanded={!isClosed}>
+              <span className="chev">{isClosed ? "▸" : "▾"}</span>
+              <span className="section-title">{title}</span>
+              <span className="chip count">{xs.length}</span>
+            </button>
+            {!isClosed && <ul className="timeline" style={{ marginTop: 10 }}>{xs.map(card)}</ul>}
+          </div>
+        );
+      })}
       {suspended.length > 0 && (
         <div>
           <button className="ghost" onClick={() => setShowSuspended(!showSuspended)}>{showSuspended ? "▾" : "▸"} Suspendidas ({suspended.length})</button>
@@ -298,7 +324,11 @@ export function PickupDialog({ personId, x, pharmacies = [], onClose, onDone }: 
     setBusy(true);
     try {
       await api.post(`/api/persons/${personId}/prescriptions/${x.id}/pickups`, { date, pharmacy, quantity, pills: n, price: pr, notes });
-      toast(otc ? "Compra registrada" : "Receta marcada como retirada");
+      if (!otc && x.chronic && !x.has_next_rx) {
+        toast(`⚠ Retirada. Atención: tratamiento crónico sin próxima receta (vence el ${fmtDate(x.valid_to)}).`);
+      } else {
+        toast(otc ? "Compra registrada" : "Receta marcada como retirada");
+      }
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo guardar");
@@ -319,6 +349,11 @@ export function PickupDialog({ personId, x, pharmacies = [], onClose, onDone }: 
           <label>Notas<input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={otc ? "" : "Ej.: faltó una caja, volver el lunes"} /></label>
         </div>
         <datalist id="pharmacies">{pharmacies.map((p) => <option key={p} value={p} />)}</datalist>
+        {!otc && x.chronic && !x.has_next_rx && (
+          <div className="notice alert-chronic small" role="alert">
+            <b>⚠ Atención — tratamiento crónico sin próxima receta:</b> esta receta vence el {fmtDate(x.valid_to)} y no tenés cargada una posterior. Al retirar, recordá pedir una nueva al médico.
+          </div>
+        )}
         {n > 0 && (
           <div className="notice small">
             {has ? <>Tenés {fmtNum(x.pills_left, 1)} + {fmtNum(n, 1)} = <b>{fmtNum(x.pills_left + n, 1)}</b> pastillas{x.pills_per_day > 0 && <> (unos {Math.floor((x.pills_left + n) / x.pills_per_day)} días de toma)</>}.</>
@@ -363,6 +398,19 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
     const last = f.schedule[f.schedule.length - 1];
     set("schedule", [...f.schedule, { time: last ? last.time : "08:00", pills: last?.pills ?? 1, alarm: true }]);
   };
+  const splitHalfHalf = () => {
+    set("schedule", [
+      { time: "08:00", pills: 0.5, alarm: true },
+      { time: "20:00", pills: 0.5, alarm: true },
+    ]);
+  };
+  const setTreatmentDays = (n: number) => {
+    const start = f.treatment_from || today();
+    setF((x) => ({ ...x, treatment_from: start, treatment_to: addDays(start, n - 1) }));
+  };
+  const treatmentLen = f.treatment_from && f.treatment_to && f.treatment_to >= f.treatment_from
+    ? daysUntil(f.treatment_to) - daysUntil(f.treatment_from) + 1
+    : 0;
   const perDaySched = sumPills(f.schedule);
   // "Cada N horas desde HH:MM": arma todos los horarios del día.
   const fillEvery = () => {
@@ -437,7 +485,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
   const recetas = docs.filter((d) => d.category === "receta" || f.document_ids.includes(d.id));
 
   return (
-    <Modal title={otc ? (f.id ? "Editar medicamento de venta libre" : "Nuevo medicamento de venta libre") : f.id ? "Editar receta" : "Nueva receta"} onClose={onClose}>
+    <Modal title={otc ? (f.id ? "Editar medicamento de venta libre" : "Nuevo medicamento de venta libre") : f.id ? "Editar medicamento / receta" : "Nuevo medicamento"} onClose={onClose}>
       <form onSubmit={save} className="stack">
         <div className="row small" role="radiogroup" aria-label="Tipo">
           <button type="button" className={"chip" + (!otc ? " on" : "")} onClick={() => setKind("receta")} aria-pressed={!otc}>📝 Con receta</button>
@@ -460,6 +508,27 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
         </div>
 
         <fieldset className="box">
+          <legend>📅 Duración del tratamiento (rango de fechas de toma)</legend>
+          <div className="form">
+            <label>Inicio de la toma<DateInput value={f.treatment_from || ""} onChange={(v) => set("treatment_from", v)} /></label>
+            <label>Fin de la toma<DateInput value={f.treatment_to || ""} min={f.treatment_from || undefined} onChange={(v) => set("treatment_to", v)} /></label>
+          </div>
+          <div className="row small">
+            {[7, 10, 14, 30].map((d) => (
+              <button type="button" key={d} className={"chip" + (treatmentLen === d ? " on" : "")} onClick={() => setTreatmentDays(d)}>{d} días</button>
+            ))}
+            {(f.treatment_from || f.treatment_to) && (
+              <button type="button" className="chip" onClick={() => setF((x) => ({ ...x, treatment_from: "", treatment_to: "" }))}>Sin fin / limpiar</button>
+            )}
+          </div>
+          <div className="muted small">
+            {treatmentLen > 0
+              ? `Duración del tratamiento: ${treatmentLen} día${treatmentLen === 1 ? "" : "s"} (del ${fmtDate(f.treatment_from!)} al ${fmtDate(f.treatment_to!)}).`
+              : "Opcional: indicá desde cuándo hasta cuándo tomás este medicamento."}
+          </div>
+        </fieldset>
+
+        <fieldset className="box">
           <legend>⏰ Horarios de toma</legend>
           {f.schedule.map((s, i) => (
             <div key={i} className="row small">
@@ -473,6 +542,7 @@ function PrescriptionEditor({ personId, draft, docs, onClose, onSaved }: { perso
           ))}
           <div className="row">
             {f.schedule.length < 12 && <button type="button" onClick={addSlot}>＋ Horario</button>}
+            <button type="button" className="chip" onClick={splitHalfHalf} title="Configura media pastilla a la mañana y media a la noche (1 pastilla por día)">½ + ½ (1/día dividida)</button>
             {f.schedule.length > 0 && <span className="small">Por día: <b>{fmtPills(perDaySched)}</b> pastilla{perDaySched === 1 ? "" : "s"}</span>}
           </div>
           <div className="row small">

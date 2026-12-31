@@ -14,7 +14,7 @@ import { TodayDoses } from "../components/TodayDoses";
 import { PersonForm } from "./PersonForm";
 
 const TABS: [string, string][] = [
-  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["recetas", "Recetas"], ["pastillas", "Pastillas"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
+  ["resumen", "Resumen"], ["evolucion", "Evolución"], ["historia", "Historia clínica"], ["recetas", "Medicamentos"], ["pastillas", "Pastillas"], ["documentos", "Estudios y PDFs"], ["metricas", "Métricas"], ["datos", "Datos personales"], ["compartir", "Compartir"],
 ];
 
 export function PersonPage({ id, tab, action }: { id: string; tab: string; action?: string }) {
@@ -80,7 +80,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
       <div className="quick">
         <button onClick={() => go(`/p/${p.id}/documentos`)}>📎 Adjuntar PDF o estudio</button>
         <button onClick={() => go(`/p/${p.id}/historia/nuevo`)}>📝 Nueva consulta o registro</button>
-        <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>📝 Cargar receta</button>
+        <button onClick={() => go(`/p/${p.id}/recetas/nueva`)}>📝 Cargar medicamento</button>
         <button onClick={() => go(`/p/${p.id}/recetas/venta-libre`)}>🛒 Venta libre</button>
         <button onClick={() => go(`/p/${p.id}/pastillas`)}>💊 Control de pastillas</button>
         <button onClick={() => go(`/p/${p.id}/evolucion`)}>📈 Ver evolución</button>
@@ -93,7 +93,12 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
       )}
       {ov.prescriptions.filter((x) => x.remind_due).map((x) => (
         <div key={x.id} className="notice" style={{ borderColor: "var(--warn)" }} role="note">
-          <b style={{ color: "var(--warn)" }}>🔔 {rxName(x)}:</b> {remindText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver recetas</a>
+          <b style={{ color: "var(--warn)" }}>🔔 {rxName(x)}:</b> {remindText(x)} · <a href={`#/p/${p.id}/recetas`}>Ver medicamentos</a>
+        </div>
+      ))}
+      {ov.prescriptions.filter((x) => x.chronic && x.picked_up && x.needs_renewal).map((x) => (
+        <div key={"nr" + x.id} className="notice alert-chronic" role="alert">
+          <b>⚠ {rxName(x)} (crónico):</b> Ya retiraste esta receta y no tenés cargada una próxima (vence el {fmtDate(x.valid_to)}). · <a href={`#/p/${p.id}/recetas`}>Renovar</a>
         </div>
       ))}
       {ov.prescriptions.filter((x) => x.stock_due).map((x) => (
@@ -120,7 +125,7 @@ function Summary({ ov, onChange }: { ov: Overview; onChange: () => void }) {
             <dt>Grupo sanguíneo</dt><dd>{p.blood_type ? <b>{p.blood_type}</b> : <a href={`#/p/${p.id}/datos`}>Completar</a>}</dd>
             <dt>Condiciones</dt><dd>{p.conditions?.length ? p.conditions.join(", ") : "—"}</dd>
             <dt>Medicación</dt><dd>{p.medications?.length ? p.medications.map((m) => <div key={m.name}><b>{m.name}</b> {m.dose}{m.notes && <span className="muted"> · {m.notes}</span>}</div>) : "—"}</dd>
-            <dt>Recetas</dt><dd>{ov.prescriptions.length ? ov.prescriptions.map((x) => <div key={x.id}><b>{rxName(x)}</b> {x.dose}{x.alarms.length > 0 && <span className="muted"> · ⏰ {x.alarms.join(", ")}</span>}<span className="muted small"> · {isOTC(x) ? "venta libre" : `hasta ${fmtDate(x.valid_to)}`}{!isOTC(x) && !x.picked_up && " · sin retirar"}</span></div>) : <a href={`#/p/${p.id}/recetas/nueva`}>Cargar</a>}</dd>
+            <dt>Medicamentos</dt><dd>{ov.prescriptions.length ? ov.prescriptions.map((x) => <div key={x.id}><b>{rxName(x)}</b> {x.dose}{x.alarms.length > 0 && <span className="muted"> · ⏰ {x.alarms.join(", ")}</span>}<span className="muted small"> · {isOTC(x) ? "venta libre" : `hasta ${fmtDate(x.valid_to)}`}{!isOTC(x) && !x.picked_up && " · sin retirar"}</span></div>) : <a href={`#/p/${p.id}/recetas/nueva`}>Cargar</a>}</dd>
             <dt>Altura</dt><dd>{p.height_cm ? `${p.height_cm} cm` : "—"}</dd>
             <dt>DNI</dt><dd>{p.document_id || "—"}</dd>
             <dt>Emergencias</dt><dd>{p.contacts?.length ? p.contacts.map((c) => <div key={c.name}>{c.name} {c.relation && <span className="muted">({c.relation})</span>} {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}</div>) : "—"}</dd>

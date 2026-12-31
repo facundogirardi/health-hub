@@ -63,6 +63,11 @@ export interface Prescription {
   professional: string;
   valid_from: string;
   valid_to: string;
+  treatment_from?: string;
+  treatment_to?: string;
+  treatment_days?: number;
+  has_next_rx?: boolean;
+  needs_renewal?: boolean;
   chronic: boolean;
   /** Horarios de toma con su cantidad (½, 1…) y si suena la alarma. */
   schedule: ScheduleSlot[];

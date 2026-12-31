@@ -212,9 +212,11 @@ type Prescription struct {
 	Instructions string         `json:"instructions" firestore:"instructions"` // cómo tomarla
 	Quantity     string         `json:"quantity" firestore:"quantity"`         // cantidad recetada (cajas)
 	Professional string         `json:"professional" firestore:"professional"`
-	ValidFrom    string         `json:"valid_from" firestore:"valid_from"`   // AAAA-MM-DD
-	ValidTo      string         `json:"valid_to" firestore:"valid_to"`       // AAAA-MM-DD
-	Chronic      bool           `json:"chronic" firestore:"chronic"`         // tratamiento prolongado: hay que renovar
+	ValidFrom     string         `json:"valid_from" firestore:"valid_from"`         // AAAA-MM-DD
+	ValidTo       string         `json:"valid_to" firestore:"valid_to"`             // AAAA-MM-DD
+	TreatmentFrom string         `json:"treatment_from" firestore:"treatment_from"` // AAAA-MM-DD (inicio de toma opcional)
+	TreatmentTo   string         `json:"treatment_to" firestore:"treatment_to"`     // AAAA-MM-DD (fin de toma opcional)
+	Chronic       bool           `json:"chronic" firestore:"chronic"`               // tratamiento prolongado: hay que renovar
 	Schedule     []ScheduleSlot `json:"schedule" firestore:"schedule"`       // horarios de toma con su cantidad y alarma
 	Alarms       []string       `json:"alarms" firestore:"alarms"`           // horarios con alarma HH:MM (derivado de Schedule)
 	Weekdays     []int          `json:"weekdays" firestore:"weekdays"`       // 1=lunes … 7=domingo; vacío = todos
@@ -241,9 +243,12 @@ type Prescription struct {
 	RemindOn   string `json:"remind_on" firestore:"-"`   // fecha del aviso para pedir otra receta
 	RemindDue  bool   `json:"remind_due" firestore:"-"`  // ya pasó la fecha del aviso y la receta no venció
 
-	PillsLeft    float64 `json:"pills_left" firestore:"-"`     // estimado para hoy
-	RunsOutOn    string  `json:"runs_out_on" firestore:"-"`    // primer día sin pastillas suficientes
-	StockAlertOn string  `json:"stock_alert_on" firestore:"-"` // fecha del aviso de stock
-	StockDue     bool    `json:"stock_due" firestore:"-"`      // ya pasó la fecha del aviso de stock
-	DosesToday   []Dose  `json:"doses_today" firestore:"-"`    // tomas de hoy (vacío si hoy no toca)
+	PillsLeft     float64 `json:"pills_left" firestore:"-"`     // estimado para hoy
+	RunsOutOn     string  `json:"runs_out_on" firestore:"-"`    // primer día sin pastillas suficientes
+	StockAlertOn  string  `json:"stock_alert_on" firestore:"-"` // fecha del aviso de stock
+	StockDue      bool    `json:"stock_due" firestore:"-"`      // ya pasó la fecha del aviso de stock
+	DosesToday    []Dose  `json:"doses_today" firestore:"-"`    // tomas de hoy (vacío si hoy no toca)
+	TreatmentDays int     `json:"treatment_days" firestore:"-"` // duración en días del tratamiento (inclusivo)
+	HasNextRx     bool    `json:"has_next_rx" firestore:"-"`    // existe otra receta posterior para el mismo medicamento
+	NeedsRenewal  bool    `json:"needs_renewal" firestore:"-"`  // tratamiento crónico sin receta posterior cargada
 }

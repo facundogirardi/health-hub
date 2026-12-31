@@ -73,7 +73,7 @@ import ar.facundogirardi.healthhub.data.RECORD_LABELS
 import ar.facundogirardi.healthhub.data.Stat
 import kotlinx.coroutines.launch
 
-private val TABS = listOf("Resumen", "Recetas", "Pastillas", "Documentos", "Métricas", "Historia")
+private val TABS = listOf("Resumen", "Medicamentos", "Pastillas", "Documentos", "Métricas", "Historia")
 
 @Composable
 fun PersonScreen(api: Api, pid: String, name: String, meta: Meta, onBack: () -> Unit, onSettings: (() -> Unit)? = null) {
@@ -158,7 +158,7 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
                 }
                 val rxs = o.prescriptions.orEmpty()
                 if (rxs.isNotEmpty()) item {
-                    Section("Recetas y venta libre") {
+                    Section("Medicamentos") {
                         rxs.forEach { x ->
                             Text((if (x.isOtc) "🛒 " else "") + x.name + if (x.dose.isNotBlank()) " — ${x.dose}" else "", fontWeight = FontWeight.Medium)
                             val line = listOfNotNull(
@@ -169,6 +169,9 @@ private fun SummaryTab(api: Api, pid: String, meta: Meta, snack: SnackbarHostSta
                             Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (x.stockDue) Text("💊 " + stockText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                             if (x.remindDue) Text("🔔 " + remindText(x), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                            if (!x.isOtc && x.chronic && x.pickedUp && x.needsRenewal) {
+                                Text("⚠ Tratamiento crónico sin próxima receta (vence el ${fmtDate(x.validTo)})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                            }
                         }
                     }
                 }

@@ -359,3 +359,56 @@ func TestHorariosMediaYEntera(t *testing.T) {
 		admin.do("POST", base, map[string]any{"drug": "x", "valid_from": "2026-12-01", "valid_to": "2026-12-30", "schedule": bad}, 400)
 	}
 }
+
+func TestTratamientoYRenovacionCronica(t *testing.T) {
+	ts, s := newServer(t)
+	s.now = func() time.Time { return time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC) }
+	admin := login(t, ts.URL, "admin", "Raiz-segura-123")
+	p := admin.do("POST", "/api/persons", map[string]any{"name": "Abuela"}, 201)
+	base := "/api/persons/" + p["id"].(string) + "/prescriptions"
+
+	// Rango de fechas de tratamiento (10 días inclusivos).
+	rx := admin.do("POST", base, map[string]any{
+		"medication": "Losacor", "drug": "Losartán",
+		"valid_from": "2026-12-01", "valid_to": "2026-12-30",
+		"treatment_from": "2026-12-10", "treatment_to": "2026-12-19",
+		"chronic": true,
+		"schedule": []map[string]any{
+			{"time": "08:00", "pills": 0.5, "alarm": true},
+			{"time": "20:00", "pills": 0.5, "alarm": true},
+		},
+	}, 201)
+	if rx["treatment_days"] != 10.0 {
+		t.Errorf("esperaba 10 días de tratamiento: %v", rx["treatment_days"])
+	}
+	if rx["needs_renewal"] != true || rx["has_next_rx"] != false {
+		t.Errorf("crónica sin receta posterior debería alertar: %v", rx)
+	}
+
+	// Rango inválido (fin < inicio).
+	admin.do("POST", base, map[string]any{
+		"drug": "X", "valid_from": "2026-12-01", "valid_to": "2026-12-30",
+		"treatment_from": "2026-12-20", "treatment_to": "2026-12-10",
+	}, 400)
+
+	// Si se retira sin receta posterior, sigue marcando needs_renewal.
+	id := rx["id"].(string)
+	picked := admin.do("POST", base+"/"+id+"/pickups", map[string]any{"date": "2026-12-10", "quantity": "1 caja", "pills": 30}, 201)
+	if picked["needs_renewal"] != true || picked["has_next_rx"] != false {
+		t.Errorf("retirada sin receta posterior debería seguir alertando: %v", picked)
+	}
+
+	// Al cargar una receta posterior para la misma droga/medicamento, ya no alerta.
+	admin.do("POST", base, map[string]any{
+		"medication": "losacor", "valid_from": "2026-12-31", "valid_to": "2027-01-29", "chronic": true,
+	}, 201)
+	list := admin.list(base)
+	for _, raw := range list {
+		m := raw.(map[string]any)
+		if m["id"] == id {
+			if m["has_next_rx"] != true || m["needs_renewal"] != false {
+				t.Errorf("con receta posterior no debería alertar: %v", m)
+			}
+		}
+	}
+}

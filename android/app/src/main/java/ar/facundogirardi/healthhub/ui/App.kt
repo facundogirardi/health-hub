@@ -88,6 +88,10 @@ fun HealthHubApp(api: Api) {
 
     // Metadatos (tipos de métricas y categorías) una vez que hay sesión.
     LaunchedEffect(user?.id) { if (user != null) runCatching { meta = api.meta() } }
+    // Sincroniza alarmas y permisos en el teléfono incluso si el usuario tiene una sola ficha y entra directo.
+    if (user != null && user?.mustChangePassword != true) {
+        ReminderSync(api)
+    }
 
     val onLoggedIn: (User) -> Unit = { u ->
         user = u
@@ -239,7 +243,6 @@ private fun HomeScreen(api: Api, user: User?, onOpen: (Person) -> Unit, onSettin
     val doses = rememberTodayDoses(api, null)
     val snack = remember { SnackbarHostState() }
     val admin = user?.role == "admin"
-    ReminderSync(api)
     // Quien no es administrador y tiene una sola ficha entra directo a ella.
     val single = (persons.state as? Load.Ok)?.value?.singleOrNull()?.takeIf { !admin }
     LaunchedEffect(single?.id) { if (single != null) onSingle(single) }
@@ -306,6 +309,12 @@ private fun SettingsScreen(api: Api, user: User?, meta: Meta, onBack: () -> Unit
             if (user != null) {
                 Text("${user.displayName} (@${user.username})", style = MaterialTheme.typography.titleMedium)
                 if (user.role == "admin") Button(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("⚙ Administración: usuarios y estado") }
+                OutlinedButton(onClick = { Reminders.testNotification(ctx) }, modifier = Modifier.fillMaxWidth()) { Text("🔔 Probar alarma y sonido") }
+                OutlinedButton(onClick = {
+                    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    runCatching { ctx.startActivity(intent) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("⚙ Ajustes de notificaciones") }
                 OutlinedButton(onClick = onChangePassword, modifier = Modifier.fillMaxWidth()) { Text("Cambiar contraseña") }
                 OutlinedButton(onClick = { scope.launch { api.logout(); Reminders.clear(ctx); onLogout() } }, modifier = Modifier.fillMaxWidth()) { Text("Cerrar sesión") }
             }
