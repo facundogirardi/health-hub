@@ -20,19 +20,19 @@ var argentina = time.FixedZone("ART", -3*60*60)
 var alarmRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 type prescriptionInput struct {
-	Medication   string   `json:"medication"`
-	Drug         string   `json:"drug"`
-	Presentation string   `json:"presentation"`
-	Dose         string   `json:"dose"`
-	Instructions string   `json:"instructions"`
-	Quantity     string   `json:"quantity"`
-	Professional string   `json:"professional"`
+	Medication    string   `json:"medication"`
+	Drug          string   `json:"drug"`
+	Presentation  string   `json:"presentation"`
+	Dose          string   `json:"dose"`
+	Instructions  string   `json:"instructions"`
+	Quantity      string   `json:"quantity"`
+	Professional  string   `json:"professional"`
 	ValidFrom     string   `json:"valid_from"`
 	ValidTo       string   `json:"valid_to"`
 	TreatmentFrom *string  `json:"treatment_from"`
 	TreatmentTo   *string  `json:"treatment_to"`
 	Chronic       bool     `json:"chronic"`
-	Alarms       []string `json:"alarms"`
+	Alarms        []string `json:"alarms"`
 	// Horarios con su cantidad y alarma. Puntero: las apps viejas no lo mandan (usan alarms y
 	// pills_per_day repartidas en partes iguales).
 	Schedule    *[]model.ScheduleSlot `json:"schedule"`
