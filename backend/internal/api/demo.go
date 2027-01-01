@@ -10,7 +10,7 @@ import (
 // DemoUsername y DemoPassword se usan únicamente cuando DEMO=true (instancia pública con datos ficticios).
 const (
 	DemoUsername = "demo"
-	DemoPassword = "demo-libre-2026"
+	DemoPassword = "Invitado-2026-Libre!"
 )
 
 // SeedDemo crea un usuario demo y datos familiares ficticios si la base está vacía.

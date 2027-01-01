@@ -24,7 +24,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     setBusy(true);
     setError("");
     try {
-      const u = await api.post<User>("/api/auth/login", { username: "demo", password: "demo-libre-2026", remember: false });
+      const u = await api.post<User>("/api/auth/login", { username: "demo", password: "Invitado-2026-Libre!", remember: false });
       onLogin(u);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo iniciar la demo");
