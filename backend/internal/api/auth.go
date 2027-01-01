@@ -20,6 +20,7 @@ func (s *Server) meta(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"version": s.cfg.Version, "metric_types": model.MetricTypes, "record_types": model.RecordTypes,
 		"document_categories": model.DocumentCategories, "max_upload_mb": s.cfg.MaxUploadMB, "min_password": auth.MinPasswordLen,
+		"demo": s.cfg.Demo,
 	})
 }
 

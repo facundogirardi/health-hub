@@ -79,6 +79,7 @@ func run(log *slog.Logger) error {
 		return errors.New("STORAGE debe ser local o gcp")
 	}
 
+	demo := envBool("DEMO", false)
 	srv := api.New(api.Config{
 		StaticDir:     os.Getenv("STATIC_DIR"),
 		SecureCookies: envBool("SECURE_COOKIES", secureDefault),
@@ -86,8 +87,13 @@ func run(log *slog.Logger) error {
 		MaxStorageMB:  envInt("MAX_STORAGE_MB", 4500),
 		MetricsToken:  os.Getenv("METRICS_TOKEN"),
 		Version:       version,
+		Demo:          demo,
 	}, st, bl, log)
-	if err := srv.Bootstrap(ctx, os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+	if demo {
+		if err := srv.SeedDemo(ctx); err != nil {
+			return err
+		}
+	} else if err := srv.Bootstrap(ctx, os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")); err != nil {
 		return err
 	}
 

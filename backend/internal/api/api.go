@@ -31,6 +31,7 @@ type Config struct {
 	MaxStorageMB  int64         // total de documentos (protege la capa gratuita)
 	MetricsToken  string        // token para /metrics (además de la sesión de admin)
 	Version       string
+	Demo          bool          // modo demo libre: datos ficticios + botón de ingreso rápido
 }
 
 // Server es la aplicación HTTP.

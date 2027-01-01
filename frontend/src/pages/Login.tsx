@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import type { User } from "../types";
 import { Logo } from "../App";
@@ -14,6 +14,24 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const [remember, setRemember] = useState(saved !== "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [demo, setDemo] = useState(false);
+
+  useEffect(() => {
+    api.get<{ demo?: boolean }>("/api/meta").then((m) => setDemo(!!m.demo)).catch(() => {});
+  }, []);
+
+  const loginDemo = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const u = await api.post<User>("/api/auth/login", { username: "demo", password: "demo-libre-2026", remember: false });
+      onLogin(u);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo iniciar la demo");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +68,11 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </label>
           {error && <div className="error" role="alert">{error}</div>}
           <button className="primary" disabled={busy} style={{ justifyContent: "center" }}>{busy ? "Ingresando…" : "Ingresar"}</button>
+          {demo && (
+            <button type="button" onClick={loginDemo} disabled={busy} style={{ justifyContent: "center" }}>
+              Entrar a la demo libre (datos ficticios)
+            </button>
+          )}
           <p className="muted small" style={{ textAlign: "center", margin: 0 }}>Para guardar también la contraseña, aceptá cuando el navegador lo ofrezca. No marques "Recordarme" en una computadora compartida.</p>
         </form>
       </div>
